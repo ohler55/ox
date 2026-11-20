@@ -69,6 +69,9 @@ static void create_doc(PInfo pi) {
     VALUE doc;
     VALUE nodes;
 
+    // Called with an empty stack, which can still be the heap array a deep
+    // root element grew, and helper_stack_init() only moves head back to base.
+    helper_stack_cleanup(&pi->helpers);
     helper_stack_init(&pi->helpers);
     doc = rb_obj_alloc(ox_document_clas);
     RB_GC_GUARD(doc);
