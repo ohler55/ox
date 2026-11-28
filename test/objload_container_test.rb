@@ -91,6 +91,14 @@ class ObjLoadContainerTest < ::Test::Unit::TestCase
     assert_raise(Ox::ParseError) { Ox.parse_obj('<u/>') }
   end
 
+  # read_element() went on to the children of a <u> that add_element() had
+  # failed, and an empty child reached rb_struct_aset() with that Qundef.
+  def test_struct_without_a_class_attribute_and_an_empty_child_raises
+    [%(<u><z a="0"/></u>), %(<u><a a="0"></a></u>), %(<a><u><z a="0"/></u></a>)].each do |doc|
+      assert_raise(Ox::ParseError, doc) { Ox.parse_obj(doc) }
+    end
+  end
+
   # An ID passed to rb_struct_aset() became FIX2LONG of itself, so a named
   # member picked whichever slot that number happened to be and the IndexError
   # reported the internal value.

@@ -546,8 +546,11 @@ static char *read_element(PInfo pi, int depth) {
         }
         pi->s++; /* past > */
         pi->pcb->add_element(pi, ename, attrs.head, hasChildren);
-        pi->pcb->end_element(pi, ename);
-
+        // add_element() can set an error, as object mode does for a <u> with
+        // no class. Then neither end_element() nor a child may build on it.
+        if (!err_has(&pi->err)) {
+            pi->pcb->end_element(pi, ename);
+        }
         attr_stack_cleanup(&attrs);
         return 0;
     }
@@ -576,7 +579,9 @@ static char *read_element(PInfo pi, int depth) {
             }
             pi->s++;
             pi->pcb->add_element(pi, ename, attrs.head, hasChildren);
-            pi->pcb->end_element(pi, ename);
+            if (!err_has(&pi->err)) {
+                pi->pcb->end_element(pi, ename);
+            }
             attr_stack_cleanup(&attrs);
 
             return 0;
@@ -586,7 +591,10 @@ static char *read_element(PInfo pi, int depth) {
             hasChildren = 1;
             done        = 1;
             pi->pcb->add_element(pi, ename, attrs.head, hasChildren);
-
+            if (err_has(&pi->err)) {
+                attr_stack_cleanup(&attrs);
+                return 0;
+            }
             break;
         default:
             /* Attribute name so it's an element and the attribute will be */
