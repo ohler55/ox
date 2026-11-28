@@ -43,15 +43,15 @@ void ox_hash_init(void) {
     rb_undef_alloc_func(cache_class);
 #endif
 
-    ox_str_cache     = ox_cache_create(0, form_str, true, false);
+    ox_str_cache     = ox_cache_create(0, form_str, true, true);
     ox_str_cache_obj = TypedData_Wrap_Struct(cache_class, &ox_cache_type, ox_str_cache);
     rb_gc_register_address(&ox_str_cache_obj);
 
-    ox_sym_cache     = ox_cache_create(0, form_sym, true, false);
+    ox_sym_cache     = ox_cache_create(0, form_sym, true, true);
     ox_sym_cache_obj = TypedData_Wrap_Struct(cache_class, &ox_cache_type, ox_sym_cache);
     rb_gc_register_address(&ox_sym_cache_obj);
 
-    ox_id_cache     = ox_cache_create(0, form_id, false, false);
+    ox_id_cache     = ox_cache_create(0, form_id, false, true);
     ox_id_cache_obj = TypedData_Wrap_Struct(cache_class, &ox_cache_type, ox_id_cache);
     rb_gc_register_address(&ox_id_cache_obj);
 }
