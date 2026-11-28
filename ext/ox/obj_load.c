@@ -118,6 +118,11 @@ inline static VALUE structname2obj(const char *name) {
         }
     }
     ost = rb_const_get(ox_struct_class, rb_intern(s));
+    // rb_struct_alloc_noinit() takes ost for a struct class unchecked, so other
+    // values crash and Ruby 4.1 aborts on a class that is not a struct. Raise
+    // TypeError for both, as <o> does for a value that is not a class.
+    Check_Type(ost, T_CLASS);
+    rb_struct_s_members(ost);
     return rb_struct_alloc_noinit(ost);
 }
 
