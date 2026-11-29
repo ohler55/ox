@@ -6,6 +6,7 @@
 #ifndef OX_SAX_BUF_H
 #define OX_SAX_BUF_H
 
+#include <stddef.h>
 #include <stdio.h>
 
 typedef struct _buf {
@@ -33,11 +34,11 @@ typedef struct _buf {
 } *Buf;
 
 typedef struct _checkPt {
-    off_t pro_dif;
-    off_t pos;
-    off_t line;
-    off_t col;
-    char  c;
+    ptrdiff_t pro_dif;
+    off_t     pos;
+    off_t     line;
+    off_t     col;
+    char      c;
 } *CheckPt;
 
 #define CHECK_PT_INIT {-1, 0, 0, 0, '\0'}
@@ -148,7 +149,7 @@ static inline int is_white(char c) {
 }
 
 static inline void buf_checkpoint(Buf buf, CheckPt cp) {
-    cp->pro_dif = (int)(buf->tail - buf->pro);
+    cp->pro_dif = buf->tail - buf->pro;
     cp->pos     = buf->pos;
     cp->line    = buf->line;
     cp->col     = buf->col;
