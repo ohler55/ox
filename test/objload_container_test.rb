@@ -99,6 +99,14 @@ class ObjLoadContainerTest < ::Test::Unit::TestCase
     end
   end
 
+  # structname2obj() gave whatever the constant held to rb_struct_alloc_noinit(),
+  # which reads it as a struct class. Ruby 4.1 aborts even on a plain class.
+  def test_struct_class_attribute_that_is_not_a_struct_raises
+    %w[RUBY_PATCHLEVEL RUBY_VERSION ARGV Kernel String].each do |name|
+      assert_raise(TypeError, name) { Ox.parse_obj(%(<u c="#{name}"/>)) }
+    end
+  end
+
   # An ID passed to rb_struct_aset() became FIX2LONG of itself, so a named
   # member picked whichever slot that number happened to be and the IndexError
   # reported the internal value.
@@ -152,6 +160,13 @@ class ObjLoadContainerTest < ::Test::Unit::TestCase
     assert_equal((1..2), Ox.parse_obj('<r><i a="@beg">1</i><i a="@end">2</i><n a="@excl"/></r>'))
     assert_equal(POINT.new(1, 2),
                  Ox.parse_obj('<u c="Struct::OxPoint"><i a="0">1</i><i a="1">2</i></u>'))
+  end
+
+  def test_data_still_loads
+    omit('needs Data.define') unless defined?(Data) && Data.respond_to?(:define)
+    Struct.const_set(:OxDataPoint, Data.define(:x, :y)) unless Struct.const_defined?(:OxDataPoint)
+    assert_equal(Struct::OxDataPoint.new(x: 1, y: 2),
+                 Ox.parse_obj('<u c="Struct::OxDataPoint"><i a="0">1</i><i a="1">2</i></u>'))
   end
 
   def test_empty_containers_still_load
