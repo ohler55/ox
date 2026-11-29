@@ -33,6 +33,10 @@ inline static int attr_stack_empty(AttrStack stack) {
     return (stack->head == stack->tail);
 }
 
+inline static Attr attr_stack_heap(AttrStack stack) {
+    return (stack->base == stack->head) ? NULL : stack->head;
+}
+
 inline static void attr_stack_cleanup(AttrStack stack) {
     if (stack->base != stack->head) {
         xfree(stack->head);

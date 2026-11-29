@@ -153,6 +153,10 @@ struct _pInfo {
     Options             options;
     st_table           *marked;
     char                last;  // last character read, rarely set
+    // Heap blocks held across a callback, for ox_parse_ensure() to free when it
+    // raises out of the code that would free them.
+    Attr  attr_buf;
+    char *text_buf;
 };
 
 extern VALUE ox_parse(char *xml, size_t len, ParseCallbacks pcb, char **endp, Options options, Err err);
