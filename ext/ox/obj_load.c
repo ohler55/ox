@@ -153,6 +153,15 @@ inline static VALUE parse_time(const char *text, VALUE clas) {
     return t;
 }
 
+// The next part of a name is looked up in clas unchecked, and the last part is
+// cached and used as a class, so each part must be a class or module, as
+// Object.const_get requires. The message names only the part, which is bounded.
+static void check_class_or_module(VALUE clas, const char *part) {
+    if (!RB_TYPE_P(clas, T_CLASS) && !RB_TYPE_P(clas, T_MODULE)) {
+        rb_raise(rb_eTypeError, "%s does not refer to class/module", part);
+    }
+}
+
 static VALUE classname2class(const char *name, PInfo pi, VALUE base_class) {
     VALUE *slot;
     VALUE  clas;
@@ -175,6 +184,7 @@ static VALUE classname2class(const char *name, PInfo pi, VALUE base_class) {
                 if (Qundef == (clas = resolve_classname(clas, class_name, pi->options->effort, base_class))) {
                     return Qundef;
                 }
+                check_class_or_module(clas, class_name);
                 s = class_name;
             } else {
                 if (class_name_end <= s) {
@@ -189,6 +199,7 @@ static VALUE classname2class(const char *name, PInfo pi, VALUE base_class) {
         }
         *s = '\0';
         if (Qundef != (clas = resolve_classname(clas, class_name, pi->options->effort, base_class))) {
+            check_class_or_module(clas, class_name);
             *slot = clas;
             // slot_cache_get() moves values to other slots, so register the
             // class itself. That also keeps it from being moved.
