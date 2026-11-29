@@ -1762,6 +1762,9 @@ void Init_ox(void) {
     rb_gc_register_address(&ox_syntax_error_class);
     rb_gc_register_address(&ox_time_class);
     rb_gc_register_address(&ox_version_sym);
+    // Ox.default_options= keeps the Procs only here.
+    rb_gc_register_address(&ox_default_options.attr_key_mod);
+    rb_gc_register_address(&ox_default_options.element_key_mod);
 
     slot_cache_new(&ox_class_cache);
 
