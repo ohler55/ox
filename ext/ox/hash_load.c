@@ -87,9 +87,55 @@ static void add_cdata(PInfo pi, const char *text, size_t len) {
     add_str(pi, s);
 }
 
+static bool ascii_only(const char *s) {
+    for (; '\0' != *s; s++) {
+        if (0 != (0x80 & *s)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool string_keys(PInfo pi) {
+    return Qnil != pi->options->element_key_mod || Yes != pi->options->sym_keys;
+}
+
+// The key is made at the start tag and held on the stack until the element
+// ends. An ID for each name would never be collected, so reuse a Symbol that
+// exists and otherwise make a key Ruby can collect.
+static void push_element(PInfo pi, const char *name, rb_encoding *enc, VALUE obj, Type type) {
+    long           len = (long)strlen(name);
+    volatile VALUE key = Qnil;
+    Helper         h;
+
+#if HAVE_RB_ENC_INTERNED_STR
+    // The same frozen String the Symbol would give, without the Symbol. A
+    // broken name in an ASCII compatible encoding goes on to the Symbol,
+    // which raises as before.
+    if (string_keys(pi)) {
+        bool compat = rb_enc_asciicompat(enc);
+        bool ascii  = compat && ascii_only(name);
+
+        key = rb_enc_interned_str(name, len, ascii ? rb_usascii_encoding() : enc);
+        if (compat && !ascii && ENC_CODERANGE_BROKEN == rb_enc_str_coderange(key)) {
+            key = Qnil;
+        }
+    }
+#endif
+    // rb_check_symbol_cstr() finds a Symbol without making a String. Like
+    // rb_str_intern() it raises on bytes not valid in enc, except that
+    // rb_str_intern() takes any bytes declared US-ASCII.
+    if (Qnil == key && (rb_usascii_encoding() != enc || ascii_only(name))) {
+        key = rb_check_symbol_cstr(name, len, enc);
+    }
+    if (Qnil == key) {
+        key = rb_str_intern(rb_enc_str_new(name, len, enc));
+    }
+    h       = helper_stack_push(&pi->helpers, (ID)key, obj, type);
+    h->mark = true;
+}
+
 static void add_element(PInfo pi, const char *ename, Attr attrs, int hasChildren) {
-    // Keep the name's encoding without allocating a temporary String. Intern
-    // after the attributes as before, including any key modifier callbacks.
     rb_encoding *enc = NULL == pi->options->rb_enc ? rb_ascii8bit_encoding() : pi->options->rb_enc;
 
     if (helper_stack_empty(&pi->helpers)) {
@@ -109,7 +155,7 @@ static void add_element(PInfo pi, const char *ename, Attr attrs, int hasChildren
             if (Qnil != pi->options->attr_key_mod) {
                 key = rb_funcall(pi->options->attr_key_mod, ox_call_id, 1, key);
             } else if (Yes == pi->options->sym_keys) {
-                key = rb_id2sym(rb_intern_str(key));
+                key = rb_str_intern(key);
             }
             val = rb_str_new2(attrs->value);
             if (0 != pi->options->rb_enc) {
@@ -120,9 +166,9 @@ static void add_element(PInfo pi, const char *ename, Attr attrs, int hasChildren
         a = rb_ary_new();
         rb_ary_push(a, h);
         mark_value(pi, a);
-        helper_stack_push(&pi->helpers, rb_intern3(ename, strlen(ename), enc), a, ArrayCode);
+        push_element(pi, ename, enc, a, ArrayCode);
     } else {
-        helper_stack_push(&pi->helpers, rb_intern3(ename, strlen(ename), enc), Qnil, NoCode);
+        push_element(pi, ename, enc, Qnil, NoCode);
     }
 }
 
@@ -132,12 +178,7 @@ static void add_element_no_attrs(PInfo pi, const char *ename, Attr attrs, int ha
     if (helper_stack_empty(&pi->helpers)) {
         create_top(pi);
     }
-    // Intern the name without a temporary String, preserving rb_str_new2's
-    // binary encoding when the parser has no encoding set.
-    helper_stack_push(&pi->helpers,
-                      rb_intern3(ename, strlen(ename), NULL == enc ? rb_ascii8bit_encoding() : enc),
-                      Qnil,
-                      NoCode);
+    push_element(pi, ename, NULL == enc ? rb_ascii8bit_encoding() : enc, Qnil, NoCode);
 }
 
 static int umark_hash_cb(VALUE key, VALUE value, VALUE x) {
@@ -151,19 +192,18 @@ static void end_element_core(PInfo pi, const char *ename, bool check_marked) {
     Helper         parent = helper_stack_peek(&pi->helpers);
     volatile VALUE pobj   = parent->obj;
     volatile VALUE found  = Qundef;
-    volatile VALUE key;
     volatile VALUE a;
     // The popped slot is past the tail mark_pi_cb walks, and on the heap once
-    // the stack outgrows its base, so hold the value where the GC can see it
-    // before anything below allocates.
+    // the stack outgrows its base, so hold its values where the GC can see
+    // them before anything below allocates.
     volatile VALUE obj = (NoCode == e->type) ? Qnil : e->obj;
+    volatile VALUE key = (VALUE)e->var;
 
+    if (SYMBOL_P(key) && string_keys(pi)) {
+        key = rb_sym2str(key);
+    }
     if (Qnil != pi->options->element_key_mod) {
-        key = rb_funcall(pi->options->element_key_mod, ox_call_id, 1, rb_id2str(e->var));
-    } else if (Yes == pi->options->sym_keys) {
-        key = rb_id2sym(e->var);
-    } else {
-        key = rb_id2str(e->var);
+        key = rb_funcall(pi->options->element_key_mod, ox_call_id, 1, key);
     }
     // Make sure the parent is a Hash. If not set then make a Hash. If an
     // Array or non-Hash then append to array or create and append.

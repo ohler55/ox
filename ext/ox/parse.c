@@ -135,6 +135,9 @@ static void mark_pi_cb(void *ptr) {
             if (NoCode != h->type) {
                 rb_gc_mark(h->obj);
             }
+            if (h->mark) {
+                rb_gc_mark((VALUE)h->var);
+            }
         }
         // An object registered for a later <p i="..."/> can drop out of the
         // tree before that reference is read, for example when the document
