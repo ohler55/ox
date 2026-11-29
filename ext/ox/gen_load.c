@@ -96,15 +96,9 @@ static void create_prolog_doc(PInfo pi, const char *target, Attr attrs) {
             sym = rb_funcall(pi->options->attr_key_mod, ox_call_id, 1, rb_str_new2(attrs->name));
             rb_hash_aset(ah, sym, rb_str_new2(attrs->value));
         } else if (Yes == pi->options->sym_keys) {
-            if (0 != pi->options->rb_enc) {
-                VALUE rstr = rb_str_new2(attrs->name);
-
-                rb_enc_associate(rstr, pi->options->rb_enc);
-                sym = rb_str_intern(rstr);
-            } else {
-                sym = ID2SYM(rb_intern(attrs->name));
-            }
-            sym = ID2SYM(rb_intern(attrs->name));
+            // From the bytes alone, so any name loads, and a dumped prolog
+            // loads back to the same Symbols whatever encoding it declares.
+            sym = rb_str_intern(rb_str_new2(attrs->name));
             rb_hash_aset(ah, sym, rb_str_new2(attrs->value));
         } else {
             volatile VALUE rstr = rb_str_new2(attrs->name);
