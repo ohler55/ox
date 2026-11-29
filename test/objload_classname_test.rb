@@ -30,6 +30,29 @@ class ObjLoadClassnameTest < ::Test::Unit::TestCase
     end
   end
 
+  # classname2class() looked the next part of a name up in whatever the part
+  # before it held, and <c> returned a constant that was no class at all.
+  def test_name_part_that_is_not_a_class_or_module_raises
+    %i[strict tolerant auto_define].each do |effort|
+      %w[RUBY_VERSION::A RUBY_PATCHLEVEL::A ARGV::A].each do |name|
+        %w[o c].each do |tag|
+          assert_raise(TypeError, "<#{tag} c=\"#{name}\"/> with #{effort}") do
+            Ox.load(%(<#{tag} c="#{name}"/>), mode: :object, effort: effort)
+          end
+        end
+      end
+      assert_raise(TypeError, "<c c=\"RUBY_VERSION\"/> with #{effort}") do
+        Ox.load('<c c="RUBY_VERSION"/>', mode: :object, effort: effort)
+      end
+    end
+  end
+
+  def test_nested_class_and_module_names_still_load
+    assert_equal(File::Stat, Ox.load('<c c="File::Stat"/>', mode: :object))
+    assert_equal(Process::Status, Ox.load('<c c="Process::Status"/>', mode: :object))
+    assert_equal(Comparable, Ox.load('<c c="Comparable"/>', mode: :object))
+  end
+
   def test_short_undefined_class_still_raises_cleanly
     # A normal short undefined class name must raise cleanly (NameError from
     # the constant lookup), never crash.
