@@ -417,6 +417,9 @@ static void pop(Builder b) {
 }
 
 static void bclose(Builder b) {
+    if (b->buf.closed) {
+        return;
+    }
     while (0 <= b->depth) {
         pop(b);
     }
@@ -429,6 +432,10 @@ static void bclose(Builder b) {
     buf_finish(&b->buf);
     if (NULL != b->file) {
         fclose(b->file);
+        // The next open may reuse the descriptor, so neither another close nor a
+        // write after this one may reach it.
+        b->file       = NULL;
+        b->buf.closed = true;
     }
 }
 
