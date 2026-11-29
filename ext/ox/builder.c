@@ -648,13 +648,13 @@ static VALUE builder_instruct(int argc, VALUE *argv, VALUE self) {
         b->pos += 2;
         append_sym_str(b, *argv);
         if (1 < argc && rb_cHash == rb_obj_class(argv[1])) {
-            int len;
+            size_t len;
 
             if (Qnil != (v = rb_hash_lookup(argv[1], ox_version_sym))) {
                 if (rb_cString != rb_obj_class(v)) {
                     rb_raise(ox_parse_error_class, ":version must be a Symbol.\n");
                 }
-                len = (int)RSTRING_LEN(v);
+                len = (size_t)RSTRING_LEN(v);
                 buf_append_string(&b->buf, " version=\"", 10);
                 buf_append_string(&b->buf, StringValuePtr(v), len);
                 buf_append(&b->buf, '"');
@@ -665,7 +665,7 @@ static VALUE builder_instruct(int argc, VALUE *argv, VALUE self) {
                 if (rb_cString != rb_obj_class(v)) {
                     rb_raise(ox_parse_error_class, ":encoding must be a Symbol.\n");
                 }
-                len = (int)RSTRING_LEN(v);
+                len = (size_t)RSTRING_LEN(v);
                 buf_append_string(&b->buf, " encoding=\"", 11);
                 buf_append_string(&b->buf, StringValuePtr(v), len);
                 buf_append(&b->buf, '"');
@@ -678,7 +678,7 @@ static VALUE builder_instruct(int argc, VALUE *argv, VALUE self) {
                 if (rb_cString != rb_obj_class(v)) {
                     rb_raise(ox_parse_error_class, ":standalone must be a Symbol.\n");
                 }
-                len = (int)RSTRING_LEN(v);
+                len = (size_t)RSTRING_LEN(v);
                 buf_append_string(&b->buf, " standalone=\"", 13);
                 buf_append_string(&b->buf, StringValuePtr(v), len);
                 buf_append(&b->buf, '"');
@@ -895,17 +895,17 @@ static VALUE builder_cdata(VALUE self, VALUE data) {
     const char    *from;
     const char    *split;
     size_t         extra = 0;
-    int            len;
+    size_t         len;
 
     TypedData_Get_Struct(self, struct _builder, &ox_builder_type, b);
 
     v    = rb_String(v);
     str  = StringValuePtr(v);
-    len  = (int)RSTRING_LEN(v);
+    len  = (size_t)RSTRING_LEN(v);
     s    = str;
     end  = str + len;
     from = str;
-    check_unescaped(str, (size_t)len);
+    check_unescaped(str, len);
     i_am_a_child(b, false);
     append_indent(b);
     buf_append_string(&b->buf, "<![CDATA[", 9);
@@ -947,12 +947,12 @@ static VALUE builder_raw(VALUE self, VALUE text) {
     const char    *str;
     const char    *s;
     const char    *end;
-    int            len;
+    size_t         len;
 
     TypedData_Get_Struct(self, struct _builder, &ox_builder_type, b);
     v   = rb_String(v);
     str = StringValuePtr(v);
-    len = (int)RSTRING_LEN(v);
+    len = (size_t)RSTRING_LEN(v);
     s   = str;
     end = str + len;
     i_am_a_child(b, true);
