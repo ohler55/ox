@@ -244,6 +244,14 @@ static VALUE ox_parse_ensure(VALUE ctxv) {
         DATA_PTR(ctx->wrap) = NULL;
     }
     helper_stack_cleanup(&ctx->pi->helpers);
+    if (NULL != ctx->pi->attr_buf) {
+        xfree(ctx->pi->attr_buf);
+        ctx->pi->attr_buf = NULL;
+    }
+    if (NULL != ctx->pi->text_buf) {
+        xfree(ctx->pi->text_buf);
+        ctx->pi->text_buf = NULL;
+    }
     // end_element() only frees the circular reference table on a complete
     // parse, so release it here for an error or a callback raising out.
     if (0 != ctx->pi->circ_array) {
@@ -281,6 +289,8 @@ ox_parse(char *xml, size_t len, ParseCallbacks pcb, char **endp, Options options
     pi.circ_array = 0;
     pi.options    = options;
     pi.marked     = NULL;
+    pi.attr_buf   = NULL;
+    pi.text_buf   = NULL;
 
     ctx.pi          = &pi;
     ctx.endp        = endp;
@@ -392,6 +402,9 @@ DONE:
     } else {
         pi->s = cend + 1;
     }
+    // rb_enc_find() can raise too, from a warning when the encoding fails to load.
+    pi->attr_buf = attr_stack_heap(&attrs);
+    pi->text_buf = (content_ptr != content) ? content_ptr : NULL;
     if (0 != pi->pcb->instruct) {
         if (attrs_ok) {
             pi->pcb->instruct(pi, target, attrs.head, 0);
@@ -408,6 +421,8 @@ DONE:
             }
         }
     }
+    pi->attr_buf = NULL;
+    pi->text_buf = NULL;
     // Single exit, so no error return can leak the heap content buffer or the
     // heap-grown attribute stack.
 CLEANUP:
@@ -578,21 +593,26 @@ static char *read_element(PInfo pi, int depth) {
                 return 0;
             }
             pi->s++;
+            pi->attr_buf = attr_stack_heap(&attrs);
             pi->pcb->add_element(pi, ename, attrs.head, hasChildren);
+            pi->attr_buf = NULL;
+            attr_stack_cleanup(&attrs);
             if (!err_has(&pi->err)) {
                 pi->pcb->end_element(pi, ename);
             }
-            attr_stack_cleanup(&attrs);
-
             return 0;
         case '>':
             /* has either children or a value */
             pi->s++;
-            hasChildren = 1;
-            done        = 1;
+            hasChildren  = 1;
+            done         = 1;
+            pi->attr_buf = attr_stack_heap(&attrs);
             pi->pcb->add_element(pi, ename, attrs.head, hasChildren);
+            pi->attr_buf = NULL;
+            // Nothing reads the attributes after add_element(), so a child
+            // never runs while this element holds a heap attribute stack.
+            attr_stack_cleanup(&attrs);
             if (err_has(&pi->err)) {
-                attr_stack_cleanup(&attrs);
                 return 0;
             }
             break;
@@ -668,7 +688,6 @@ static char *read_element(PInfo pi, int depth) {
             }
             c = *pi->s++;
             if ('\0' == c) {
-                attr_stack_cleanup(&attrs);
                 set_error(&pi->err, "invalid format, document not terminated", pi->str, pi->s - 1);
                 return 0;
             }
@@ -686,7 +705,6 @@ static char *read_element(PInfo pi, int depth) {
                         pi->s += 7;
                         read_cdata(pi);
                     } else {
-                        attr_stack_cleanup(&attrs);
                         set_error(&pi->err, "invalid format, invalid comment or CDATA format", pi->str, pi->s);
                         return 0;
                     }
@@ -699,7 +717,6 @@ static char *read_element(PInfo pi, int depth) {
                     slash = pi->s;
                     pi->s++;
                     if (0 == (name = read_name_token(pi))) {
-                        attr_stack_cleanup(&attrs);
                         return 0;
                     }
                     end = pi->s;
@@ -708,7 +725,6 @@ static char *read_element(PInfo pi, int depth) {
                     *end = '\0';
                     if (0 !=
                         ((TolerantEffort == pi->options->effort) ? strcasecmp(name, ename) : strcmp(name, ename))) {
-                        attr_stack_cleanup(&attrs);
                         if (TolerantEffort == pi->options->effort) {
                             // The element that matches name steps pi->s over
                             // the '>', so it has to be there. Without it
@@ -726,7 +742,6 @@ static char *read_element(PInfo pi, int depth) {
                         }
                     }
                     if ('>' != c) {
-                        attr_stack_cleanup(&attrs);
                         set_error(&pi->err, "invalid format, element not closed", pi->str, pi->s);
                         return 0;
                     }
@@ -760,10 +775,8 @@ static char *read_element(PInfo pi, int depth) {
                     }
                     pi->s++;
                     pi->pcb->end_element(pi, ename);
-                    attr_stack_cleanup(&attrs);
                     return 0;
                 case '\0':
-                    attr_stack_cleanup(&attrs);
                     if (TolerantEffort == pi->options->effort) {
                         return 0;
                     } else {
@@ -775,8 +788,6 @@ static char *read_element(PInfo pi, int depth) {
                     /* a child element */
                     // Child closed with mismatched name.
                     if (0 != (name = read_element(pi, depth + 1))) {
-                        attr_stack_cleanup(&attrs);
-
                         if (0 ==
                             ((TolerantEffort == pi->options->effort) ? strcasecmp(name, ename) : strcmp(name, ename))) {
                             pi->s++;
@@ -787,7 +798,6 @@ static char *read_element(PInfo pi, int depth) {
                             return name;
                         }
                     } else if (err_has(&pi->err)) {
-                        attr_stack_cleanup(&attrs);
                         return 0;
                     }
                     break;
@@ -803,7 +813,6 @@ static char *read_element(PInfo pi, int depth) {
                 /*read_reduced_text(pi); */
 
                 if (err_has(&pi->err)) {
-                    attr_stack_cleanup(&attrs);
                     return 0;
                 }
 
@@ -815,7 +824,6 @@ static char *read_element(PInfo pi, int depth) {
                     /* close tag after text so treat as a value */
                     pi->s += elen + 3;
                     pi->pcb->end_element(pi, ename);
-                    attr_stack_cleanup(&attrs);
                     return 0;
                 }
             }
@@ -1006,7 +1014,9 @@ static void read_text(PInfo pi) {
         fix_newlines(text);
         len = strlen(text);
     }
+    pi->text_buf = alloc_buf;
     pi->pcb->add_text(pi, text, len, ('/' == *(pi->s + 1)));
+    pi->text_buf = NULL;
     // Single exit, so no error return can leak the heap-grown text buffer.
 CLEANUP:
     if (0 != alloc_buf) {
