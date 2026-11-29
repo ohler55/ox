@@ -31,8 +31,10 @@
 #ifndef OX_BUF_H
 #define OX_BUF_H
 
+#include <limits.h>
 #include <ruby.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <unistd.h>
 
 typedef struct _buf {
@@ -43,6 +45,34 @@ typedef struct _buf {
     bool  err;
     char  base[16384];
 } *Buf;
+
+// Linux takes at most INT_MAX rounded down to the page size per write(), and
+// macOS and Windows at most INT_MAX, so split only there. A short write is not
+// retried, as a retry can hold off Ctrl-C or raise SIGXFSZ.
+inline static bool buf_write(int fd, const char *s, size_t len) {
+    size_t max = SIZE_MAX;
+
+#if defined(__linux__)
+    long page = sysconf(_SC_PAGESIZE);
+
+    max = INT_MAX;
+    if (0 < page) {
+        max &= ~((size_t)page - 1);
+    }
+#elif defined(__APPLE__) || defined(_WIN32)
+    max = INT_MAX;
+#endif
+    do {
+        size_t chunk = (len < max) ? len : max;
+
+        if (chunk != (size_t)write(fd, s, chunk)) {
+            return false;
+        }
+        s += chunk;
+        len -= chunk;
+    } while (0 < len);
+    return true;
+}
 
 inline static void buf_init(Buf buf, int fd, long initial_size) {
     if (sizeof(buf->base) < (size_t)initial_size) {
@@ -75,7 +105,7 @@ inline static void buf_append_string(Buf buf, const char *s, size_t slen) {
         if (0 != buf->fd) {
             size_t len = buf->tail - buf->head;
 
-            if (len != (size_t)write(buf->fd, buf->head, len)) {
+            if (!buf_write(buf->fd, buf->head, len)) {
                 buf->err = true;
                 return;
             }
@@ -83,7 +113,7 @@ inline static void buf_append_string(Buf buf, const char *s, size_t slen) {
             // The buffer's capacity, not sizeof(base): init() may have taken a
             // larger head.
             if ((size_t)(buf->end - buf->head) <= slen) {
-                if (slen != (size_t)write(buf->fd, s, slen)) {
+                if (!buf_write(buf->fd, s, slen)) {
                     buf->err = true;
                     return;
                 }
@@ -118,7 +148,7 @@ inline static void buf_append(Buf buf, char c) {
         if (0 != buf->fd) {
             size_t len = buf->tail - buf->head;
 
-            if (len != (size_t)write(buf->fd, buf->head, len)) {
+            if (!buf_write(buf->fd, buf->head, len)) {
                 buf->err = true;
             }
             buf->tail = buf->head;
@@ -148,7 +178,7 @@ inline static void buf_finish(Buf buf) {
     if (0 != buf->fd) {
         size_t len = buf->tail - buf->head;
 
-        if (0 < len && len != (size_t)write(buf->fd, buf->head, len)) {
+        if (0 < len && !buf_write(buf->fd, buf->head, len)) {
             buf->err = true;
         }
         fsync(buf->fd);
