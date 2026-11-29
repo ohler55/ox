@@ -43,6 +43,7 @@ typedef struct _buf {
     char *tail;
     int   fd;
     bool  err;
+    bool  closed;
     char  base[16384];
 } *Buf;
 
@@ -82,9 +83,10 @@ inline static void buf_init(Buf buf, int fd, long initial_size) {
         buf->head = buf->base;
         buf->end  = buf->base + sizeof(buf->base) - 1;
     }
-    buf->tail = buf->head;
-    buf->fd   = fd;
-    buf->err  = false;
+    buf->tail   = buf->head;
+    buf->fd     = fd;
+    buf->err    = false;
+    buf->closed = false;
 }
 
 inline static void buf_cleanup(Buf buf) {
@@ -98,7 +100,7 @@ inline static size_t buf_len(Buf buf) {
 }
 
 inline static void buf_append_string(Buf buf, const char *s, size_t slen) {
-    if (buf->err) {
+    if (buf->err || buf->closed) {
         return;
     }
     if (buf->end <= buf->tail + slen) {
@@ -141,7 +143,7 @@ inline static void buf_append_string(Buf buf, const char *s, size_t slen) {
 }
 
 inline static void buf_append(Buf buf, char c) {
-    if (buf->err) {
+    if (buf->err || buf->closed) {
         return;
     }
     if (buf->end <= buf->tail) {
@@ -172,7 +174,7 @@ inline static void buf_append(Buf buf, char c) {
 }
 
 inline static void buf_finish(Buf buf) {
-    if (buf->err) {
+    if (buf->err || buf->closed) {
         return;
     }
     if (0 != buf->fd) {
