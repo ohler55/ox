@@ -556,14 +556,14 @@ static void read_content(SaxDrive dr, char *content, size_t len) {
 /* Entered after the "<?" sequence. Ready to read the rest.
  */
 static char read_instruction(SaxDrive dr) {
-    char  content[4096];
-    char  c;
-    int   coff;
-    VALUE target = Qnil;
-    int   is_xml;
-    off_t pos  = dr->buf.pos - 1;
-    off_t line = dr->buf.line;
-    off_t col  = dr->buf.col - 1;
+    char      content[4096];
+    char      c;
+    ptrdiff_t coff;
+    VALUE     target = Qnil;
+    int       is_xml;
+    off_t     pos  = dr->buf.pos - 1;
+    off_t     line = dr->buf.line;
+    off_t     col  = dr->buf.col - 1;
 
     buf_protect(&dr->buf);
     if ('\0' == (c = read_name_token(dr))) {
@@ -577,7 +577,9 @@ static char read_instruction(SaxDrive dr) {
     line = dr->buf.line;
     col  = dr->buf.col;
     read_content(dr, content, sizeof(content) - 1);
-    coff = (int)(dr->buf.tail - dr->buf.head);
+    // read_attrs() can slide the buffer contents toward head to make room, and
+    // pro moves with them, so keep the position relative to pro.
+    coff = dr->buf.tail - dr->buf.pro;
     buf_reset(&dr->buf);
     dr->err = 0;
     c       = read_attrs(dr, c, '?', '?', is_xml, 1, NULL);
@@ -598,7 +600,7 @@ static char read_instruction(SaxDrive dr) {
             dr->set_col(dr->handler, col);
             rb_funcall2(dr->handler, ox_text_id, 1, args);
         }
-        dr->buf.tail = dr->buf.head + coff;
+        dr->buf.tail = dr->buf.pro + coff;
         c            = buf_get(&dr->buf);
     } else {
         pos  = dr->buf.pos;
