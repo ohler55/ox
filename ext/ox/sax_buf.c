@@ -33,6 +33,8 @@ void ox_sax_buf_init(Buf buf, VALUE io) {
     VALUE          rfd;
 
     buf->str_remaining_len = 0;
+    buf->eof               = false;
+    buf->head_off          = 0;
     if (rb_cString == io_class) {
         buf->read_func         = read_from_str;
         buf->in.str            = StringValuePtr(io);
@@ -103,6 +105,7 @@ int ox_sax_buf_read(Buf buf) {
             }
         } else {
             memmove(buf->head, buf->head + shift, buf->read_end - (buf->head + shift));
+            buf->head_off += shift;
             buf->tail -= shift;
             buf->read_end -= shift;
             if (0 != buf->pro) {
@@ -113,6 +116,7 @@ int ox_sax_buf_read(Buf buf) {
             }
         }
     }
+    buf->eof       = false;
     err            = buf->read_func(buf);
     *buf->read_end = '\0';
 
@@ -137,6 +141,7 @@ static VALUE rescue_cb(VALUE rbuf, VALUE err) {
     VALUE msg;
 
     if (rb_obj_is_kind_of(err, rb_eEOFError)) {
+        buf->eof = true;
         return Qfalse;
     }
     msg = rb_sprintf("%" PRIsVALUE " at line %ld, column %ld",
@@ -161,6 +166,7 @@ static VALUE partial_io_cb(VALUE rbuf) {
     args[0] = ULONG2NUM(max);
     rstr    = rb_funcall2(buf->in.io, ox_readpartial_id, 1, args);
     if (NIL_P(rstr)) {  // end of input
+        buf->eof = true;
         return Qfalse;
     }
     str = StringValuePtr(rstr);
@@ -193,6 +199,7 @@ static VALUE io_cb(VALUE rbuf) {
     // whose TypeError rescue_cb() read as end of input; say so directly so
     // rescue_cb() no longer has to treat every TypeError as EOF.
     if (NIL_P(rstr)) {
+        buf->eof = true;
         return Qfalse;
     }
     str = StringValuePtr(rstr);
@@ -225,6 +232,7 @@ static int read_from_fd(Buf buf) {
         ox_sax_drive_error(buf->dr, "failed to read from file");
         return -1;
     } else if (0 == cnt) {  // EOF
+        buf->eof = true;
         return -1;
     }
     buf->read_end = buf->tail + cnt;
@@ -240,7 +248,11 @@ static int read_from_str(Buf buf) {
     size_t max = buf->end - buf->tail - 1;
     size_t cnt = buf->str_remaining_len;
 
-    if (0 == cnt || max < 2) {
+    if (0 == cnt) {
+        buf->eof = true;
+        return -1;
+    }
+    if (max < 2) {
         return -1;
     }
     if (max <= cnt) {
