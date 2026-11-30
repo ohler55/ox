@@ -16,7 +16,8 @@
 struct _slotCache {
     /* The key is a length byte followed by the key as a string. If the key is longer than 254 characters then the
        length is 255. The key can be for a premature value and in that case the length byte is greater than the length
-       of the key. */
+       of the key. Read that byte back through uint8_t, the way form_key() writes it: a length of 128 or more read as
+       a plain char is negative where char is signed, so it never matched the depth. */
     char              *key;
     VALUE              value;
     struct _slotCache *slots[16];
@@ -67,7 +68,8 @@ slot_cache_get(SlotCache cache, const char *key, VALUE **slot, const char **keyp
                 if (0 == cache->key) { /* nothing in this spot so take it */
                     cache->key = form_key(key);
                     break;
-                } else if ((depth == *cache->key || 255 < depth) && 0 == strcmp(key, cache->key + 1)) { /* match */
+                } else if ((depth == *(uint8_t *)cache->key || 255 < depth) &&
+                           0 == strcmp(key, cache->key + 1)) { /* match */
                     break;
                 } else { /* have to move the current premature key/value deeper */
                     unsigned char *ck   = (unsigned char *)(cache->key + depth + 1);
@@ -84,8 +86,8 @@ slot_cache_get(SlotCache cache, const char *key, VALUE **slot, const char **keyp
                 }
             } else {                   /* not exact match but on the path */
                 if (0 != cache->key) { /* there is a key/value here already */
-                    if (depth == *cache->key || (255 <= depth && 0 == strncmp(cache->key, key, depth) &&
-                                                 '\0' == cache->key[depth])) { /* key belongs here */
+                    if (depth == *(uint8_t *)cache->key || (255 <= depth && 0 == strncmp(cache->key, key, depth) &&
+                                                            '\0' == cache->key[depth])) { /* key belongs here */
                         continue;
                     } else {
                         unsigned char *ck   = (unsigned char *)(cache->key + depth + 1);
