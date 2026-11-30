@@ -6,6 +6,7 @@
 #ifndef OX_SAX_BUF_H
 #define OX_SAX_BUF_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
 
@@ -30,6 +31,8 @@ typedef struct _buf {
         const char *str;
     } in;
     size_t            str_remaining_len; /* bytes of in.str still to copy, the length strlen() gave at init */
+    bool              eof;               /* the last read found the end of the input */
+    off_t             head_off;          /* where head is in the input, past what shifting dropped */
     struct _saxDrive *dr;
 } *Buf;
 
@@ -63,6 +66,11 @@ static inline char buf_get(Buf buf) {
     buf->pos++;
 
     return *buf->tail++;
+}
+
+// Where tail is in the input. Unlike pos it is never left behind when tail moves.
+static inline off_t buf_offset(Buf buf) {
+    return buf->head_off + (buf->tail - buf->head);
 }
 
 static inline void buf_backup(Buf buf) {

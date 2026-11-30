@@ -311,6 +311,11 @@ static void sax_drive_init(SaxDrive dr, VALUE handler, VALUE io, SaxOptions opti
     dr->blocked   = 0;
     dr->abort     = false;
 
+    dr->comment_span.start = 0;
+    dr->comment_span.end   = 0;
+    dr->cdata_span.start   = 0;
+    dr->cdata_span.end     = 0;
+
     dr->set_pos  = (Qtrue == rb_ivar_defined(handler, ox_at_pos_id)) ? set_pos : set_long_noop;
     dr->set_line = (Qtrue == rb_ivar_defined(handler, ox_at_line_id)) ? set_line : set_long_noop;
     dr->set_col  = (Qtrue == rb_ivar_defined(handler, ox_at_column_id)) ? set_col : set_long_noop;
@@ -553,6 +558,36 @@ static void read_content(SaxDrive dr, char *content, size_t len) {
     *content = '\0';
 }
 
+// Records that no terminator follows start up to where the scan stopped, at
+// the end of the input or a NUL byte read from it, taking the input to stay as
+// read. An empty or failed read stops a scan too, but more input can follow.
+static void unterm_span_set(Buf buf, UntermSpan span, off_t start) {
+    if (buf->read_end < buf->tail || (!buf->eof && '\0' != *(buf->tail - 1))) {
+        return;
+    }
+    span->start = start;
+    span->end   = buf_offset(buf);
+}
+
+// read_attrs() rewrites what it reads in place, and the parser reads it again
+// from from on, so a terminator it made there cuts the spans short.
+static void unterm_spans_rewritten(SaxDrive dr, const char *from, const char *to) {
+    Buf buf = &dr->buf;
+
+    for (; from < to && from + 2 < buf->read_end; from++) {
+        off_t past = buf->head_off + (from + 3 - buf->head);
+
+        if ('>' != from[2] || from[0] != from[1]) {
+            continue;
+        }
+        if ('-' == *from && dr->comment_span.start < past) {
+            dr->comment_span.start = past;
+        } else if (']' == *from && dr->cdata_span.start < past) {
+            dr->cdata_span.start = past;
+        }
+    }
+}
+
 /* Entered after the "<?" sequence. Ready to read the rest.
  */
 static char read_instruction(SaxDrive dr) {
@@ -600,6 +635,7 @@ static char read_instruction(SaxDrive dr) {
             dr->set_col(dr->handler, col);
             rb_funcall2(dr->handler, ox_text_id, 1, args);
         }
+        unterm_spans_rewritten(dr, dr->buf.pro + coff, dr->buf.tail);
         dr->buf.tail = dr->buf.pro + coff;
         c            = buf_get(&dr->buf);
     } else {
@@ -694,6 +730,8 @@ static char read_cdata(SaxDrive dr) {
     long            col    = (long)(dr->buf.col - 9);
     struct _checkPt cp     = CHECK_PT_INIT;
     Nv              parent = stack_peek(&dr->stack);
+    off_t           start;
+    bool            unterminated;
 
     // TBD check parent overlay
     if (0 != parent) {
@@ -701,6 +739,10 @@ static char read_cdata(SaxDrive dr) {
     }
     buf_backup(&dr->buf); /* back up to the start in case the cdata is empty */
     buf_protect(&dr->buf);
+    // An earlier CDATA scanned past this start without a "]]>", so this one
+    // stops at its first checkpoint, which is where it would back up to.
+    start        = buf_offset(&dr->buf);
+    unterminated = dr->cdata_span.start <= start && start < dr->cdata_span.end;
     while (1) {
         c = buf_get(&dr->buf);
         switch (c) {
@@ -723,15 +765,12 @@ static char read_cdata(SaxDrive dr) {
             end = 0;
             break;
         case '\0':
-            if (buf_checkset(&cp)) {
-                c = buf_checkback(&dr->buf, &cp);
+            if (!buf_checkset(&cp)) {
                 ox_sax_drive_error(dr, NO_TERM "CDATA not terminated");
-                zero                = c;
-                *(dr->buf.tail - 1) = '\0';
-                goto CB;
+                return '\0';
             }
-            ox_sax_drive_error(dr, NO_TERM "CDATA not terminated");
-            return '\0';
+            unterm_span_set(&dr->buf, &dr->cdata_span, start);
+            goto UNTERMINATED;
         default:
             if (1 < end && !buf_checkset(&cp)) {
                 buf_checkpoint(&dr->buf, &cp);
@@ -739,7 +778,15 @@ static char read_cdata(SaxDrive dr) {
             end = 0;
             break;
         }
+        if (unterminated && buf_checkset(&cp)) {
+            goto UNTERMINATED;
+        }
     }
+UNTERMINATED:
+    c = buf_checkback(&dr->buf, &cp);
+    ox_sax_drive_error(dr, NO_TERM "CDATA not terminated");
+    zero                = c;
+    *(dr->buf.tail - 1) = '\0';
 CB:
     dr->cdata(dr, pos, line, col);
     if ('\0' != zero) {
@@ -760,9 +807,14 @@ static char read_comment(SaxDrive dr) {
     long            line = (long)(dr->buf.line);
     long            col  = (long)(dr->buf.col - 4);
     struct _checkPt cp   = CHECK_PT_INIT;
+    off_t           start;
+    bool            unterminated;
 
     buf_backup(&dr->buf); /* back up to the start in case the cdata is empty */
     buf_protect(&dr->buf);
+    // As in read_cdata(), with "-->".
+    start        = buf_offset(&dr->buf);
+    unterminated = dr->comment_span.start <= start && start < dr->comment_span.end;
     while (1) {
         c = buf_get(&dr->buf);
         switch (c) {
@@ -785,15 +837,12 @@ static char read_comment(SaxDrive dr) {
             end = 0;
             break;
         case '\0':
-            if (buf_checkset(&cp)) {
-                c = buf_checkback(&dr->buf, &cp);
+            if (!buf_checkset(&cp)) {
                 ox_sax_drive_error(dr, NO_TERM "comment not terminated");
-                zero                = c;
-                *(dr->buf.tail - 1) = '\0';
-                goto CB;
+                return '\0';
             }
-            ox_sax_drive_error(dr, NO_TERM "comment not terminated");
-            return '\0';
+            unterm_span_set(&dr->buf, &dr->comment_span, start);
+            goto UNTERMINATED;
         default:
             if (1 < end && !buf_checkset(&cp)) {
                 buf_checkpoint(&dr->buf, &cp);
@@ -801,7 +850,15 @@ static char read_comment(SaxDrive dr) {
             end = 0;
             break;
         }
+        if (unterminated && buf_checkset(&cp)) {
+            goto UNTERMINATED;
+        }
     }
+UNTERMINATED:
+    c = buf_checkback(&dr->buf, &cp);
+    ox_sax_drive_error(dr, NO_TERM "comment not terminated");
+    zero                = c;
+    *(dr->buf.tail - 1) = '\0';
 CB:
     dr->comment(dr, pos, line, col);
     if ('\0' != zero) {

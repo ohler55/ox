@@ -22,6 +22,14 @@ typedef struct _saxOptions {
     Hints    hints;
 } *SaxOptions;
 
+// Input offsets from where a comment or CDATA that was not terminated started
+// to where its scan stopped, at the end of the input or a NUL byte in it. No
+// terminator is in that span.
+typedef struct _untermSpan {
+    off_t start;
+    off_t end;
+} *UntermSpan;
+
 typedef struct _saxDrive {
     struct _buf        buf;
     struct _nStack     stack; /* element name stack */
@@ -40,6 +48,9 @@ typedef struct _saxDrive {
     void (*comment)(struct _saxDrive *dr, long pos, long line, long col);
     void (*cdata)(struct _saxDrive *dr, long pos, long line, long col);
     void (*error)(struct _saxDrive *dr, const char *msg, long pos, long line, long col);
+
+    struct _untermSpan comment_span;
+    struct _untermSpan cdata_span;
 
     rb_encoding *encoding;
     int          err;
