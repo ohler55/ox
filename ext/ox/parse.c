@@ -685,6 +685,9 @@ static char *read_element(PInfo pi, int depth) {
                 *pi->s = '\0';
                 pi->pcb->add_text(pi, start, (size_t)(pi->s - start), 1);
                 *pi->s = c;
+                if (err_has(&pi->err)) {
+                    return 0;
+                }
             }
             c = *pi->s++;
             if ('\0' == c) {
@@ -771,6 +774,9 @@ static char *read_element(PInfo pi, int depth) {
                             // The skip handling above moves the terminator, so
                             // the length is whatever survived it.
                             pi->pcb->add_text(pi, start, strlen(start), 1);
+                            if (err_has(&pi->err)) {
+                                return 0;
+                            }
                         }
                     }
                     pi->s++;
@@ -787,7 +793,7 @@ static char *read_element(PInfo pi, int depth) {
                     first = 0;
                     /* a child element */
                     // Child closed with mismatched name.
-                    if (0 != (name = read_element(pi, depth + 1))) {
+                    if (0 != (name = read_element(pi, depth + 1)) && !err_has(&pi->err)) {
                         if (0 ==
                             ((TolerantEffort == pi->options->effort) ? strcasecmp(name, ename) : strcmp(name, ename))) {
                             pi->s++;
@@ -797,10 +803,14 @@ static char *read_element(PInfo pi, int depth) {
                             pi->pcb->end_element(pi, ename);
                             return name;
                         }
-                    } else if (err_has(&pi->err)) {
-                        return 0;
                     }
                     break;
+                }
+                // Stop at the first error, from markup not terminated or from a
+                // callback. Going on rescanned an unterminated comment or CDATA
+                // for each '<' and replaced the error with a later one.
+                if (err_has(&pi->err)) {
+                    return 0;
                 }
             } else { /* read as TEXT */
                 char prev = *(start - 1);
