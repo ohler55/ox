@@ -13,10 +13,11 @@
 #define HELPER_STACK_INC 16
 
 typedef struct _helper {
-    ID    var;   /* Object var ID, or a Struct member index when index is set */
+    ID    var;   /* Object var ID, a Struct member index when index is set, or a VALUE when mark is set */
     VALUE obj;   /* object created or Qundef if not appropriate */
     Type  type;  /* type of object in obj */
     bool  index; /* var is a member index and not an ID */
+    bool  mark;  /* var is a VALUE the GC has to mark, the key in hash mode */
 } *Helper;
 
 typedef struct _helperStack {
@@ -65,6 +66,7 @@ inline static Helper helper_stack_push(HelperStack stack, ID var, VALUE obj, Typ
     stack->tail->obj   = obj;
     stack->tail->type  = type;
     stack->tail->index = false;  // obj_load.c sets its own
+    stack->tail->mark  = false;  // hash_load.c sets its own
     stack->tail++;
 
     return stack->tail - 1;
