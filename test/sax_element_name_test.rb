@@ -9,8 +9,8 @@
 # read_element_start() holds the pointer across the start_element callback --
 # arbitrary Ruby -- and all of read_attrs. It now copies the name instead.
 #
-# The lengths below cover both copy paths: ebuf for a short name and
-# ox_strndup() for one that does not fit, either side of the 128 byte boundary.
+# The lengths below cover both copy paths: ebuf for a short name and a heap
+# buffer for one that does not fit, either side of the 128 byte boundary.
 #
 # The GC stress case is a guard, not a gate: it passes on the unpatched parser
 # too. Whether the freed Slot is the one being read depends on where it lands in
@@ -97,6 +97,18 @@ class SaxElementNameTest < ::Test::Unit::TestCase
     w = parse("<r><#{a}/><#{b}/></r>")
     assert_equal([:r, a.to_sym, b.to_sym], w.starts)
     assert_empty(w.errors)
+  end
+
+  # A long name has to reach its end tag intact, through stack_push() and the
+  # collections in the callback, since the end tag is matched against it.
+  def test_long_name_reaches_its_end_tag
+    [200, 2000].each do |n|
+      name = 'e' + ('x' * (n - 1))
+      w = parse(%(<r><#{name} a="1">t</#{name}></r>), 3)
+      assert_equal([:r, name.to_sym], w.starts, "length #{n}")
+      assert_equal([name.to_sym, :r], w.ends, "length #{n}")
+      assert_empty(w.errors, "length #{n}")
+    end
   end
 
   def test_mismatched_end_tag_is_still_reported

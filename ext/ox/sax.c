@@ -5,6 +5,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <strings.h>
@@ -875,6 +876,7 @@ CB:
 static char read_element_start(SaxDrive dr) {
     const char    *ename = NULL;
     char           ebuf[128];
+    VALUE          long_buf = 0;
     size_t         nlen;
     volatile VALUE name = Qnil;
     char           c;
@@ -885,7 +887,6 @@ static char read_element_start(SaxDrive dr) {
     int            stackless = 0;
     Nv             parent    = stack_peek(&dr->stack);
     bool           closed;
-    bool           efree = false;
 
     if ('\0' == (c = read_name_token(dr))) {
         return '\0';
@@ -906,6 +907,10 @@ static char read_element_start(SaxDrive dr) {
         dr->options.hints = ox_hints_html();
     }
     nlen = dr->buf.tail - dr->buf.str - 1;
+    // The copy below and str2sym() count in a long, which is 32 bits on Windows.
+    if (LONG_MAX <= nlen) {
+        rb_raise(ox_parse_error_class, "element name too long.\n");
+    }
     if (NULL != dr->options.hints) {
         hint_clear_empty(dr);
         h = ox_hint_find(dr->options.hints, dr->buf.str);
@@ -982,8 +987,19 @@ static char read_element_start(SaxDrive dr) {
     // callback and read_attrs. The cache's key is inside a Slot, which a GC can
     // retire and a later intern free, so copy it instead.
     if (sizeof(ebuf) <= nlen) {
-        ename = ox_strndup(dr->buf.str, nlen);
-        efree = true;
+        long  size = (long)nlen + 1;
+        char *copy;
+
+        // At least RUBY_ALLOCV_LIMIT so the copy is on the heap, not alloca(),
+        // which a handler that parses again would pile up. The GC frees it when
+        // a callback or stack_push() raises before ALLOCV_END().
+        if (size < RUBY_ALLOCV_LIMIT) {
+            size = RUBY_ALLOCV_LIMIT;
+        }
+        copy = ALLOCV_N(char, long_buf, size);
+        memcpy(copy, dr->buf.str, nlen);
+        copy[nlen] = '\0';
+        ename      = copy;
     } else {
         memcpy(ebuf, dr->buf.str, nlen);
         ebuf[nlen] = '\0';
@@ -1022,6 +1038,9 @@ static char read_element_start(SaxDrive dr) {
         end_element_cb(dr, name, pos, line, col, h);
     } else if (NULL != h && h->jump) {
         stack_push(&dr->stack, ename, nlen, name, h);
+        if (0 != long_buf) {
+            ALLOCV_END(long_buf);
+        }
         if ('>' != c) {
             ox_sax_drive_error(dr, WRONG_CHAR "element not closed");
             return c;
@@ -1031,8 +1050,8 @@ static char read_element_start(SaxDrive dr) {
     } else {
         stack_push(&dr->stack, ename, nlen, name, h);
     }
-    if (efree) {
-        xfree((char *)ename);
+    if (0 != long_buf) {
+        ALLOCV_END(long_buf);
     }
     if ('>' != c) {
         ox_sax_drive_error(dr, WRONG_CHAR "element not closed");
