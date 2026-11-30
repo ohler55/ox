@@ -1498,6 +1498,13 @@ static char *read_hex_uint64(char *b, uint64_t *up) {
 
     for (; ';' != *b; b++) {
         c = *b;
+        // Another digit would shift the top nibble out, and u wrapped modulo
+        // 2**64 and decoded as whatever character the rest of the digits left,
+        // '<' included. Stop here so the caller handles the reference the way
+        // it already handles one it can not read.
+        if (0 != (u >> 60)) {
+            return 0;
+        }
         if ('0' <= c && c <= '9') {
             u = (u << 4) | (uint64_t)(c - '0');
         } else if ('a' <= c && c <= 'f') {
@@ -1520,6 +1527,11 @@ static char *read_10_uint64(char *b, uint64_t *up) {
     for (; ';' != *b; b++) {
         c = *b;
         if ('0' <= c && c <= '9') {
+            // Past 64 bits u wrapped and decoded as whatever character was
+            // left, '<' included, so stop here as read_hex_uint64() does.
+            if ((0xFFFFFFFFFFFFFFFFULL - (uint64_t)(c - '0')) / 10 < u) {
+                return 0;
+            }
             u = (u * 10) + (uint64_t)(c - '0');
         } else {
             return 0;
