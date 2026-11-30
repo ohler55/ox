@@ -26,8 +26,8 @@ typedef struct _saxOptions {
 // to where its scan stopped, at the end of the input or a NUL byte in it. No
 // terminator is in that span.
 typedef struct _untermSpan {
-    off_t start;
-    off_t end;
+    int64_t start;
+    int64_t end;
 } *UntermSpan;
 
 typedef struct _saxDrive {

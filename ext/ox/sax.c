@@ -561,7 +561,7 @@ static void read_content(SaxDrive dr, char *content, size_t len) {
 // Records that no terminator follows start up to where the scan stopped, at
 // the end of the input or a NUL byte read from it, taking the input to stay as
 // read. An empty or failed read stops a scan too, but more input can follow.
-static void unterm_span_set(Buf buf, UntermSpan span, off_t start) {
+static void unterm_span_set(Buf buf, UntermSpan span, int64_t start) {
     if (buf->read_end < buf->tail || (!buf->eof && '\0' != *(buf->tail - 1))) {
         return;
     }
@@ -575,7 +575,7 @@ static void unterm_spans_rewritten(SaxDrive dr, const char *from, const char *to
     Buf buf = &dr->buf;
 
     for (; from < to && from + 2 < buf->read_end; from++) {
-        off_t past = buf->head_off + (from + 3 - buf->head);
+        int64_t past = buf->head_off + (from + 3 - buf->head);
 
         if ('>' != from[2] || from[0] != from[1]) {
             continue;
@@ -730,7 +730,7 @@ static char read_cdata(SaxDrive dr) {
     long            col    = (long)(dr->buf.col - 9);
     struct _checkPt cp     = CHECK_PT_INIT;
     Nv              parent = stack_peek(&dr->stack);
-    off_t           start;
+    int64_t         start;
     bool            unterminated;
 
     // TBD check parent overlay
@@ -807,7 +807,7 @@ static char read_comment(SaxDrive dr) {
     long            line = (long)(dr->buf.line);
     long            col  = (long)(dr->buf.col - 4);
     struct _checkPt cp   = CHECK_PT_INIT;
-    off_t           start;
+    int64_t         start;
     bool            unterminated;
 
     buf_backup(&dr->buf); /* back up to the start in case the cdata is empty */
