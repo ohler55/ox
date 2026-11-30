@@ -8,6 +8,11 @@ Rake::ExtensionTask.new('ox') do |ext|
   ext.lib_dir = 'lib/ox'
 end
 
+# Ractors leave the process in multi-Ractor mode, where old Rubies can hang
+# later, for example Ruby 3.1 on the first use of UTF-16 (Ruby bug #19562).
+# So test_all runs these in their own processes too.
+RACTOR_TESTS = %w[test/load_ractor_test.rb test/sax/ractor_test.rb].freeze
+
 # test_all invokes this. Without it Rake::Task['test'] silently resolved to a
 # synthesized file task for the test/ directory, so everything below never ran.
 #
@@ -21,7 +26,8 @@ Rake::TestTask.new(:test) do |t|
                  .exclude('test/cache_test.rb',
                           'test/cache8_test.rb',
                           'test/sax/smart_test.rb',
-                          'test/sax/sax_test.rb')
+                          'test/sax/sax_test.rb',
+                          *RACTOR_TESTS)
   t.verbose = true
 end
 
@@ -81,7 +87,7 @@ task test_all: [:clean, :compile] do
   exitcode = 0
   status = true
 
-  %w[test/tests.rb test/sax/sax_test.rb].each do |test|
+  (%w[test/tests.rb test/sax/sax_test.rb] + RACTOR_TESTS).each do |test|
     cmds = "bundle exec ruby #{test} -v"
 
     $stdout.syswrite "\n#{'#' * 90}\n#{cmds}\n"
