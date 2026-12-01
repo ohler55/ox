@@ -19,17 +19,20 @@
 
 #define MAX_DEPTH 128
 
+static void builder_mark(void *ptr);
 static void builder_free(void *ptr);
 
 static const rb_data_type_t ox_builder_type = {
     "Ox/builder",
     {
-        NULL,
+        builder_mark,
         builder_free,
         NULL,
     },
     0,
     0,
+    // io is set only before the struct is wrapped, so no write needs a barrier.
+    RUBY_TYPED_WB_PROTECTED,
 };
 
 typedef struct _element {
@@ -46,6 +49,7 @@ typedef struct _builder {
     char            encoding[64];
     int             depth;
     FILE           *file;
+    VALUE           io;
     struct _element stack[MAX_DEPTH];
     long            line;
     long            col;
@@ -361,6 +365,12 @@ static void init(Builder b, int fd, int indent, long initial_size) {
     b->pos       = 0;
 }
 
+static void builder_mark(void *ptr) {
+    // The builder writes to the IO's descriptor, not through the IO. A collected
+    // IO closes that descriptor and the next open reuses it.
+    rb_gc_mark(((Builder)ptr)->io);
+}
+
 static void builder_free(void *ptr) {
     Builder b;
     Element e;
@@ -496,6 +506,7 @@ static VALUE builder_new(int argc, VALUE *argv, VALUE self) {
         }
     }
     b->file = NULL;
+    b->io   = Qnil;
     init(b, 0, indent, buf_size);
 
     if (rb_block_given_p()) {
@@ -551,6 +562,7 @@ static VALUE builder_file(int argc, VALUE *argv, VALUE self) {
         }
     }
     b->file = f;
+    b->io   = Qnil;
     init(b, fileno(f), indent, buf_size);
 
     if (rb_block_given_p()) {
@@ -604,6 +616,7 @@ static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
         }
     }
     b->file = NULL;
+    b->io   = *argv;
     init(b, fd, indent, buf_size);
 
     if (rb_block_given_p()) {
