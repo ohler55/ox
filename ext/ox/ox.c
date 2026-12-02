@@ -1214,6 +1214,22 @@ static VALUE sax_parse(int argc, VALUE *argv, VALUE self) {
     return Qnil;
 }
 
+static void html_hints_free(void *ptr) {
+    ox_hints_destroy((Hints)ptr);
+}
+
+static const rb_data_type_t html_hints_type = {
+    "Ox/html_hints",
+    {
+        NULL,
+        html_hints_free,
+        NULL,
+    },
+    0,
+    0,
+    RUBY_TYPED_FREE_IMMEDIATELY,
+};
+
 /* call-seq: sax_html(handler, io, options)
  *
  * Parses an IO stream or file containing an XML document. Raises an exception
@@ -1235,7 +1251,7 @@ static VALUE sax_parse(int argc, VALUE *argv, VALUE self) {
  */
 static VALUE sax_html(int argc, VALUE *argv, VALUE self) {
     struct _saxOptions options;
-    bool               free_hints = false;
+    VALUE              copy = Qnil;
 
     options.symbolize       = (No != ox_default_options.sym_keys);
     options.convert_special = ox_default_options.convert_special;
@@ -1279,16 +1295,21 @@ static VALUE sax_html(int argc, VALUE *argv, VALUE self) {
             if (0 == cnt) {
                 options.hints = ox_hints_html();
             } else {
-                options.hints = ox_hints_dup(options.hints);
-                free_hints    = true;
+                // The GC frees the copy if set_overlay or the parse raises, or if
+                // the parse is left suspended in an abandoned Fiber.
+                copy           = TypedData_Wrap_Struct(0, &html_hints_type, NULL);
+                options.hints  = ox_hints_dup(options.hints);
+                DATA_PTR(copy) = options.hints;
                 rb_hash_foreach(v, set_overlay, (VALUE)options.hints);
             }
         }
     }
     ox_sax_parse(argv[0], argv[1], &options);
-    if (free_hints) {
+    if (Qnil != copy) {
+        DATA_PTR(copy) = NULL;
         ox_hints_destroy(options.hints);
     }
+    RB_GC_GUARD(copy);
     return Qnil;
 }
 
