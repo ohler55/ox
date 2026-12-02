@@ -659,6 +659,29 @@ static char read_instruction(SaxDrive dr) {
     return c;
 }
 
+// Skips the rest of a comment inside a DOCTYPE, after its "<!--". Quotes and
+// brackets mean nothing in a comment, so they must not start a delimited scan.
+static char skip_doctype_comment(SaxDrive dr) {
+    char c;
+    char prev1 = '\0';
+    char prev2 = '\0';
+
+    while ('\0' != (c = buf_get(&dr->buf))) {
+        if ('>' == c && '-' == prev1 && '-' == prev2) {
+            return c;
+        }
+        prev2 = prev1;
+        prev1 = c;
+    }
+    ox_sax_drive_error(dr, NO_TERM "doctype not terminated");
+    return c;
+}
+
+// After a '<' in a DOCTYPE, consumes "!--" and skips the comment if that is
+// what follows, or otherwise reads to the matching '>'. Only steps back one
+// character at a time, the same as the rest of the parser.
+static char read_doctype_lt(SaxDrive dr, int depth);
+
 static char read_delimited(SaxDrive dr, char end, int depth) {
     char c;
 
@@ -683,12 +706,28 @@ static char read_delimited(SaxDrive dr, char end, int depth) {
             case '"': c = read_delimited(dr, c, depth + 1); break;
             case '\'': c = read_delimited(dr, c, depth + 1); break;
             case '[': c = read_delimited(dr, ']', depth + 1); break;
-            case '<': c = read_delimited(dr, '>', depth + 1); break;
+            case '<': c = read_doctype_lt(dr, depth + 1); break;
             default: break;
             }
         }
     }
     return c;
+}
+
+static char read_doctype_lt(SaxDrive dr, int depth) {
+    char c = buf_get(&dr->buf);
+
+    if ('!' == c) {
+        c = buf_get(&dr->buf);
+        if ('-' == c) {
+            c = buf_get(&dr->buf);
+            if ('-' == c) {
+                return skip_doctype_comment(dr);
+            }
+        }
+    }
+    buf_backup(&dr->buf);
+    return read_delimited(dr, '>', depth);
 }
 
 /* Entered after the "<!DOCTYPE " sequence. Ready to read the rest.
