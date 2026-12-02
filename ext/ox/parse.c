@@ -435,6 +435,19 @@ CLEANUP:
     }
 }
 
+// Skips the rest of a comment inside a DOCTYPE, after its "<!--". Quotes and
+// brackets mean nothing in a comment, so they must not start a delimited scan.
+static void skip_doctype_comment(PInfo pi) {
+    while (!('-' == pi->s[0] && '-' == pi->s[1] && '>' == pi->s[2])) {
+        if ('\0' == *pi->s) {
+            set_error(&pi->err, "invalid format, doctype not terminated", pi->str, pi->s);
+            return;
+        }
+        pi->s++;
+    }
+    pi->s += 3;
+}
+
 static void read_delimited(PInfo pi, char end) {
     char c;
 
@@ -465,7 +478,14 @@ static void read_delimited(PInfo pi, char end) {
             case '"': read_delimited(pi, c); break;
             case '\'': read_delimited(pi, c); break;
             case '[': read_delimited(pi, ']'); break;
-            case '<': read_delimited(pi, '>'); break;
+            case '<':
+                if ('!' == pi->s[0] && '-' == pi->s[1] && '-' == pi->s[2]) {
+                    pi->s += 3;
+                    skip_doctype_comment(pi);
+                } else {
+                    read_delimited(pi, '>');
+                }
+                break;
             default: break;
             }
         }
