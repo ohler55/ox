@@ -1251,7 +1251,7 @@ static const rb_data_type_t html_hints_type = {
  */
 static VALUE sax_html(int argc, VALUE *argv, VALUE self) {
     struct _saxOptions options;
-    volatile VALUE     copy = Qnil;
+    VALUE              copy = Qnil;
 
     options.symbolize       = (No != ox_default_options.sym_keys);
     options.convert_special = ox_default_options.convert_special;
@@ -1309,6 +1309,7 @@ static VALUE sax_html(int argc, VALUE *argv, VALUE self) {
         DATA_PTR(copy) = NULL;
         ox_hints_destroy(options.hints);
     }
+    RB_GC_GUARD(copy);
     return Qnil;
 }
 
