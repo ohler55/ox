@@ -1297,7 +1297,7 @@ static VALUE sax_html(int argc, VALUE *argv, VALUE self) {
             } else {
                 // The GC frees the copy if set_overlay or the parse raises, or if
                 // the parse is left suspended in an abandoned Fiber.
-                copy           = TypedData_Wrap_Struct(rb_cObject, &html_hints_type, NULL);
+                copy           = TypedData_Wrap_Struct(0, &html_hints_type, NULL);
                 options.hints  = ox_hints_dup(options.hints);
                 DATA_PTR(copy) = options.hints;
                 rb_hash_foreach(v, set_overlay, (VALUE)options.hints);
