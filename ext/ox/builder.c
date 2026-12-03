@@ -13,6 +13,7 @@
 #include "ox.h"
 #include "ruby.h"
 #include "ruby/encoding.h"
+#include "ruby/io.h"
 #include "ruby/version.h"
 #include "xml_check.h"
 #include "xml_str.h"
@@ -31,7 +32,8 @@ static const rb_data_type_t ox_builder_type = {
     },
     0,
     0,
-    // io is set only before the struct is wrapped, so no write needs a barrier.
+    // io and buf.io are set only before the struct is wrapped, so no write needs
+    // a barrier.
     RUBY_TYPED_WB_PROTECTED,
 };
 
@@ -50,6 +52,7 @@ typedef struct _builder {
     int             depth;
     FILE           *file;
     VALUE           io;
+    long            closed_pos;
     struct _element stack[MAX_DEPTH];
     long            line;
     long            col;
@@ -307,7 +310,19 @@ static void append_sym_str(Builder b, VALUE v) {
     append_string(b, s, len, xml_element_chars, xsize, false);
 }
 
+// buf_write() found the IO closed or reopened and wrote nothing. The raise comes
+// at the next call, so that no call stops halfway through what it writes.
+static void raise_if_io_lost(Builder b) {
+    if (BUF_IO_CLOSED == b->buf.io_lost) {
+        rb_raise(rb_eIOError, "closed stream");
+    }
+    if (BUF_IO_REOPENED == b->buf.io_lost) {
+        rb_raise(rb_eIOError, "IO reopened on another descriptor");
+    }
+}
+
 static void i_am_a_child(Builder b, bool is_text) {
+    raise_if_io_lost(b);
     if (0 <= b->depth) {
         Element e = &b->stack[b->depth];
 
@@ -363,12 +378,15 @@ static void init(Builder b, int fd, int indent, long initial_size) {
     b->line      = 1;
     b->col       = 1;
     b->pos       = 0;
+
+    b->closed_pos = -1;
 }
 
 static void builder_mark(void *ptr) {
     // The builder writes to the IO's descriptor, not through the IO. A collected
     // IO closes that descriptor and the next open reuses it.
     rb_gc_mark(((Builder)ptr)->io);
+    rb_gc_mark(((Builder)ptr)->buf.io);
 }
 
 static void builder_free(void *ptr) {
@@ -430,6 +448,12 @@ static void bclose(Builder b) {
     if (b->buf.closed) {
         return;
     }
+    raise_if_io_lost(b);
+    // Nothing was written since the last close, so only another newline is left,
+    // as when a Builder.io block calls b.close and io.close before its own close.
+    if (b->closed_pos == b->pos && Qnil != b->buf.io && 0 > buf_io_fd(b->buf.io)) {
+        return;
+    }
     while (0 <= b->depth) {
         pop(b);
     }
@@ -447,6 +471,8 @@ static void bclose(Builder b) {
         b->file       = NULL;
         b->buf.closed = true;
     }
+    raise_if_io_lost(b);
+    b->closed_pos = b->pos;
 }
 
 static VALUE to_s(Builder b) {
@@ -577,7 +603,11 @@ static VALUE builder_file(int argc, VALUE *argv, VALUE self) {
 
 /* call-seq: io(io, options)
  *
- * Creates a new Builder that will write to an IO instance.
+ * Creates a new Builder that will write to an IO instance. When the Builder
+ * writes out its buffer and finds the IO closed or reopened on another
+ * descriptor, it drops what it has not written, and the next call or close
+ * raises an IOError. Only an IO is checked, not another object with a fileno
+ * such as a Tempfile.
  *
  * - +io+ (String) IO to write to
  * - +options+ - (Hash) formating options
@@ -585,10 +615,11 @@ static VALUE builder_file(int argc, VALUE *argv, VALUE self) {
  *   - +:size+ (Fixnum) the initial size of the string buffer
  */
 static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
-    Builder        b        = ALLOC(struct _builder);
+    Builder        b;
     int            indent   = ox_default_options.indent;
     long           buf_size = 0;
     int            fd;
+    bool           check_io;
     volatile VALUE v;
 
     if (1 > argc) {
@@ -615,9 +646,17 @@ static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
             buf_size = NUM2LONG(v);
         }
     }
-    b->file = NULL;
-    b->io   = *argv;
+    // Only an IO can be checked. Anything else that has a fileno, such as a
+    // Tempfile, is written to as before. Everything that can raise comes before
+    // the builder is allocated, so that a raise leaves nothing behind.
+    check_io = 0 < fd && RB_TYPE_P(*argv, T_FILE) && buf_io_fd(*argv) == fd;
+    b        = ALLOC(struct _builder);
+    b->file  = NULL;
+    b->io    = *argv;
     init(b, fd, indent, buf_size);
+    if (check_io) {
+        b->buf.io = *argv;
+    }
 
     if (rb_block_given_p()) {
         volatile VALUE rb = TypedData_Wrap_Struct(builder_class, &ox_builder_type, b);
@@ -1071,6 +1110,7 @@ static VALUE builder_pos(VALUE self) {
 static VALUE builder_pop(VALUE self) {
     Builder b;
     TypedData_Get_Struct(self, struct _builder, &ox_builder_type, b);
+    raise_if_io_lost(b);
     pop(b);
 
     return Qnil;
