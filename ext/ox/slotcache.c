@@ -86,8 +86,16 @@ slot_cache_get(SlotCache cache, const char *key, VALUE **slot, const char **keyp
                 }
             } else {                   /* not exact match but on the path */
                 if (0 != cache->key) { /* there is a key/value here already */
-                    if (depth == *(uint8_t *)cache->key || (255 <= depth && 0 == strncmp(cache->key, key, depth) &&
-                                                            '\0' == cache->key[depth])) { /* key belongs here */
+                    // The key bytes start one past the length byte, so the
+                    // comparison has to skip it, the way the exact match above
+                    // already does. Comparing from the length byte put it up
+                    // against the first character of the name, so the test
+                    // never passed and a key of 256 characters or more, where
+                    // form_key() clamps the byte to 255 and the depth test can
+                    // not answer either, was taken for one in the wrong place.
+                    if (depth == *(uint8_t *)cache->key ||
+                        (255 <= depth && 0 == strncmp(cache->key + 1, key, (size_t)depth) &&
+                         '\0' == cache->key[depth + 1])) { /* key belongs here */
                         continue;
                     } else {
                         unsigned char *ck   = (unsigned char *)(cache->key + depth + 1);
