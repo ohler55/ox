@@ -33,6 +33,7 @@
 
 #include <limits.h>
 #include <ruby.h>
+#include <ruby/io.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <unistd.h>
@@ -44,14 +45,72 @@ typedef struct _buf {
     int   fd;
     bool  err;
     bool  closed;
+    VALUE io;
+    int   io_lost;
     char  base[16384];
 } *Buf;
+
+// Why buf_io_ok() stopped the writes to io.
+#define BUF_IO_CLOSED 1
+#define BUF_IO_REOPENED 2
+
+#if defined(HAVE_RB_IO_CLOSED_P) || defined(TRUFFLERUBY)
+#define BUF_IO_RESCUE 1
+
+static VALUE buf_io_descriptor(VALUE io) {
+#ifdef TRUFFLERUBY
+    // Here rb_io_closed_p() calls io.closed?, so the IOError is rescued instead.
+    return INT2FIX(rb_io_descriptor(io));
+#else
+    return INT2FIX(RTEST(rb_io_closed_p(io)) ? -1 : rb_io_descriptor(io));
+#endif
+}
+
+static VALUE buf_io_unusable(VALUE data, VALUE err) {
+    return INT2FIX(-1);
+}
+#endif
+
+// The descriptor io has now, or -1 once it is closed, was never opened, or is no
+// longer an IO because a Ractor moved it away. Calls none of io's methods. From
+// Ruby 3.3 the fd field is deprecated, and rb_io_closed_p() raises only for an
+// IO that was never opened.
+inline static int buf_io_fd(VALUE io) {
+    if (!RB_TYPE_P(io, T_FILE)) {
+        return -1;
+    }
+#ifdef BUF_IO_RESCUE
+    return FIX2INT(rb_rescue2(buf_io_descriptor, io, buf_io_unusable, Qnil, rb_eIOError, (VALUE)0));
+#else
+    rb_io_t *fptr = RFILE(io)->fptr;
+
+    return (NULL == fptr || 0 > fptr->fd) ? -1 : fptr->fd;
+#endif
+}
+
+// fd is io's descriptor. Once io is closed, or reopened on another number, fd can
+// belong to another file, so nothing more is written and io_lost tells why.
+inline static bool buf_io_ok(Buf buf) {
+    if (Qnil != buf->io && 0 == buf->io_lost) {
+        int fd = buf_io_fd(buf->io);
+
+        if (fd != buf->fd) {
+            buf->io_lost = (0 > fd) ? BUF_IO_CLOSED : BUF_IO_REOPENED;
+        }
+    }
+    return 0 == buf->io_lost;
+}
 
 // Linux takes at most INT_MAX rounded down to the page size per write(), and
 // macOS and Windows at most INT_MAX, so split only there. A short write is not
 // retried, as a retry can hold off Ctrl-C or raise SIGXFSZ.
-inline static bool buf_write(int fd, const char *s, size_t len) {
+inline static bool buf_write(Buf buf, const char *s, size_t len) {
+    int    fd  = buf->fd;
     size_t max = SIZE_MAX;
+
+    if (!buf_io_ok(buf)) {
+        return false;
+    }
 
 #if defined(__linux__)
     long page = sysconf(_SC_PAGESIZE);
@@ -87,6 +146,9 @@ inline static void buf_init(Buf buf, int fd, long initial_size) {
     buf->fd     = fd;
     buf->err    = false;
     buf->closed = false;
+
+    buf->io      = Qnil;
+    buf->io_lost = 0;
 }
 
 inline static void buf_cleanup(Buf buf) {
@@ -107,7 +169,7 @@ inline static void buf_append_string(Buf buf, const char *s, size_t slen) {
         if (0 != buf->fd) {
             size_t len = buf->tail - buf->head;
 
-            if (!buf_write(buf->fd, buf->head, len)) {
+            if (0 < len && !buf_write(buf, buf->head, len)) {
                 buf->err = true;
                 return;
             }
@@ -115,7 +177,7 @@ inline static void buf_append_string(Buf buf, const char *s, size_t slen) {
             // The buffer's capacity, not sizeof(base): init() may have taken a
             // larger head.
             if ((size_t)(buf->end - buf->head) <= slen) {
-                if (!buf_write(buf->fd, s, slen)) {
+                if (!buf_write(buf, s, slen)) {
                     buf->err = true;
                     return;
                 }
@@ -150,7 +212,7 @@ inline static void buf_append(Buf buf, char c) {
         if (0 != buf->fd) {
             size_t len = buf->tail - buf->head;
 
-            if (!buf_write(buf->fd, buf->head, len)) {
+            if (!buf_write(buf, buf->head, len)) {
                 buf->err = true;
             }
             buf->tail = buf->head;
@@ -180,10 +242,12 @@ inline static void buf_finish(Buf buf) {
     if (0 != buf->fd) {
         size_t len = buf->tail - buf->head;
 
-        if (0 < len && !buf_write(buf->fd, buf->head, len)) {
+        if (0 < len && !buf_write(buf, buf->head, len)) {
             buf->err = true;
         }
-        fsync(buf->fd);
+        if (buf_io_ok(buf)) {
+            fsync(buf->fd);
+        }
         buf->tail = buf->head;
     }
 }
