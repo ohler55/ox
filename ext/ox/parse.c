@@ -1389,9 +1389,11 @@ static int collapse_special(PInfo pi, char *str) {
                         }
                         continue;
                     }
-                    if (0 != end) {
-                        set_error(&pi->err, "invalid format, character reference resolves to a NUL", pi->str, pi->s);
-                    }
+                    set_error(&pi->err,
+                              (0 == end) ? "invalid format, invalid character reference"
+                                         : "invalid format, character reference resolves to a NUL",
+                              pi->str,
+                              pi->s);
                     return EDOM;
                 }
                 if (u <= 0x000000000000007FULL) {
