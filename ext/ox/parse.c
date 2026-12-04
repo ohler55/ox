@@ -448,9 +448,17 @@ static void skip_doctype_comment(PInfo pi) {
     pi->s += 3;
 }
 
-static void read_delimited(PInfo pi, char end) {
+// Nested '[' and '<' in a DOCTYPE recurse; cap the depth so a small Fiber
+// stack can not be exhausted before MAX_PROLOG is reached.
+#define MAX_DOCTYPE_DEPTH 1000
+
+static void read_delimited(PInfo pi, char end, int depth) {
     char c;
 
+    if (MAX_DOCTYPE_DEPTH < depth) {
+        set_error(&pi->err, "invalid format, doctype nested too deeply", pi->str, pi->s);
+        return;
+    }
     if ('"' == end || '\'' == end) {
         for (c = *pi->s++; end != c; c = *pi->s++) {
             if ('\0' == c) {
@@ -475,18 +483,21 @@ static void read_delimited(PInfo pi, char end) {
                 pi->s--;
                 set_error(&pi->err, "invalid format, doctype not terminated", pi->str, pi->s);
                 return;
-            case '"': read_delimited(pi, c); break;
-            case '\'': read_delimited(pi, c); break;
-            case '[': read_delimited(pi, ']'); break;
+            case '"': read_delimited(pi, c, depth + 1); break;
+            case '\'': read_delimited(pi, c, depth + 1); break;
+            case '[': read_delimited(pi, ']', depth + 1); break;
             case '<':
                 if ('!' == pi->s[0] && '-' == pi->s[1] && '-' == pi->s[2]) {
                     pi->s += 3;
                     skip_doctype_comment(pi);
                 } else {
-                    read_delimited(pi, '>');
+                    read_delimited(pi, '>', depth + 1);
                 }
                 break;
             default: break;
+            }
+            if (err_has(&pi->err)) {
+                return;
             }
         }
     }
@@ -499,7 +510,7 @@ static void read_doctype(PInfo pi) {
 
     next_non_white(pi);
     doctype = pi->s;
-    read_delimited(pi, '>');
+    read_delimited(pi, '>', 0);
     if (err_has(&pi->err)) {
         return;
     }
