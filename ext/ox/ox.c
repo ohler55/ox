@@ -1251,17 +1251,16 @@ static const rb_data_type_t html_hints_type = {
  */
 static VALUE sax_html(int argc, VALUE *argv, VALUE self) {
     struct _saxOptions options;
-    VALUE              copy = Qnil;
+    volatile VALUE     overlay = Qnil;
+    VALUE              copy    = Qnil;
+    Hints              base;
 
     options.symbolize       = (No != ox_default_options.sym_keys);
     options.convert_special = ox_default_options.convert_special;
     options.smart           = true;
     options.skip            = ox_default_options.skip;
-    options.hints           = ox_default_options.html_hints;
-    if (NULL == options.hints) {
-        options.hints = ox_hints_html();
-    }
-    *options.strip_ns = '\0';
+    options.hints           = ox_hints_html();
+    *options.strip_ns       = '\0';
 
     if (argc < 2) {
         rb_raise(ox_parse_error_class, "Wrong number of arguments to sax_html.\n");
@@ -1288,20 +1287,20 @@ static VALUE sax_html(int argc, VALUE *argv, VALUE self) {
             }
         }
         if (Qnil != (v = rb_hash_lookup(h, overlay_sym))) {
-            int cnt;
-
             Check_Type(v, T_HASH);
-            cnt = (int)RHASH_SIZE(v);
-            if (0 == cnt) {
-                options.hints = ox_hints_html();
-            } else {
-                // The GC frees the copy if set_overlay or the parse raises, or if
-                // the parse is left suspended in an abandoned Fiber.
-                copy           = TypedData_Wrap_Struct(0, &html_hints_type, NULL);
-                options.hints  = ox_hints_dup(options.hints);
-                DATA_PTR(copy) = options.hints;
-                rb_hash_foreach(v, set_overlay, (VALUE)options.hints);
-            }
+            overlay = v;
+        }
+    }
+    // Ox.default_options= frees the default table, and a callback or another
+    // thread of this Ractor can call it mid-parse, so the parse reads a copy. The
+    // GC frees it if set_overlay or the parse raises, or if a Fiber abandons it.
+    base = ox_default_options.html_hints;
+    if ((Qnil == overlay && NULL != base) || (Qnil != overlay && 0 < RHASH_SIZE(overlay))) {
+        copy           = TypedData_Wrap_Struct(0, &html_hints_type, NULL);
+        options.hints  = ox_hints_dup(NULL == base ? options.hints : base);
+        DATA_PTR(copy) = options.hints;
+        if (Qnil != overlay) {
+            rb_hash_foreach(overlay, set_overlay, (VALUE)options.hints);
         }
     }
     ox_sax_parse(argv[0], argv[1], &options);
