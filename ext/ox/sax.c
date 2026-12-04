@@ -682,6 +682,10 @@ static char skip_doctype_comment(SaxDrive dr) {
 // character at a time, the same as the rest of the parser.
 static char read_doctype_lt(SaxDrive dr, int depth);
 
+// Each nested '[' or '<' in a DOCTYPE is a native call; keep the depth well
+// inside a small Fiber stack.
+#define MAX_DOCTYPE_DEPTH 1000
+
 static char read_delimited(SaxDrive dr, char end, int depth) {
     char c;
 
@@ -692,8 +696,8 @@ static char read_delimited(SaxDrive dr, char end, int depth) {
                 return c;
             }
         }
-    } else if (MAX_PROLOG <= depth) {
-        rb_raise(ox_parse_error_class, "prolog (doctype) too long.\n");
+    } else if (MAX_DOCTYPE_DEPTH <= depth) {
+        rb_raise(ox_parse_error_class, "doctype nested too deeply.\n");
         return '\0';
     } else {
         while (1) {
