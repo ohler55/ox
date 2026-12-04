@@ -1466,6 +1466,11 @@ static char read_name_token(SaxDrive dr) {
                 break;
             } else if ('*' == *dr->options.strip_ns && '\0' == dr->options.strip_ns[1]) {
                 dr->buf.str = dr->buf.tail;
+            } else if ((size_t)(dr->buf.tail - dr->buf.str - 1) != strlen(dr->options.strip_ns)) {
+                // A namespace that only starts the same as the one asked for is a
+                // different namespace. Without the length, the compares below
+                // answer for any prefix of strip_ns, so 'spaced' stripped 's:'.
+                break;
             } else if (dr->options.smart &&
                        0 == strncasecmp(dr->options.strip_ns, dr->buf.str, dr->buf.tail - dr->buf.str - 1)) {
                 dr->buf.str = dr->buf.tail;

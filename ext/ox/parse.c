@@ -1166,6 +1166,11 @@ static char *read_name_token(PInfo pi) {
                 break;
             } else if ('*' == *pi->options->strip_ns && '\0' == pi->options->strip_ns[1]) {
                 start = pi->s + 1;
+            } else if ((size_t)(pi->s - start) != strlen(pi->options->strip_ns)) {
+                // A namespace that only starts the same as the one asked for is a
+                // different namespace. Without the length, strncmp() below answers
+                // for any prefix of strip_ns, so 'spaced' stripped 's:' as well.
+                break;
             } else if (0 == strncmp(pi->options->strip_ns, start, pi->s - start)) {
                 start = pi->s + 1;
             }
