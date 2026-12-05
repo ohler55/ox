@@ -11,6 +11,7 @@
 
 extern char *ox_ucs_to_utf8_chars(char *text, uint64_t u);
 extern bool  ox_ucs_has_nul(uint64_t u);
+extern void  ox_entity_init(void);
 extern char *ox_entity_lookup(char *text, const char *key);
 
 #endif /* OX_SPECIAL_H */
