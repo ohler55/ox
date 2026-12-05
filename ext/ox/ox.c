@@ -24,6 +24,12 @@
 #include "sax.h"
 #include "special.h"
 
+#ifdef HAVE_PTHREAD_MUTEX_INIT
+#include <pthread.h>
+#else
+#include <ruby/thread_native.h>
+#endif
+
 /* maximum to allocate on the stack, arbitrary limit */
 #define SMALL_XML 4096
 #define WITH_CACHE_TESTS 0
@@ -249,6 +255,75 @@ static char *defuse_bom(char *xml, Options options) {
     return xml;
 }
 
+static void html_hints_free(void *ptr) {
+    ox_hints_destroy((Hints)ptr);
+}
+
+static const rb_data_type_t html_hints_type = {
+    "Ox/html_hints",
+    {
+        NULL,
+        html_hints_free,
+        NULL,
+    },
+    0,
+    0,
+    RUBY_TYPED_FREE_IMMEDIATELY,
+};
+
+// Several Ractors read and replace the default overlay table. Nothing done
+// under this lock may allocate or raise, as a GC waits for every Ractor and one
+// of them may be waiting for the lock.
+#ifdef HAVE_PTHREAD_MUTEX_INIT
+static pthread_mutex_t html_hints_mutex;
+#define HTML_HINTS_LOCK_INIT() pthread_mutex_init(&html_hints_mutex, NULL)
+#define HTML_HINTS_LOCK() pthread_mutex_lock(&html_hints_mutex)
+#define HTML_HINTS_UNLOCK() pthread_mutex_unlock(&html_hints_mutex)
+#else
+static rb_nativethread_lock_t html_hints_mutex;
+#define HTML_HINTS_LOCK_INIT() rb_nativethread_lock_initialize(&html_hints_mutex)
+#define HTML_HINTS_LOCK() rb_nativethread_lock_lock(&html_hints_mutex)
+#define HTML_HINTS_UNLOCK() rb_nativethread_lock_unlock(&html_hints_mutex)
+#endif
+
+static bool has_default_hints(void) {
+    bool has;
+
+    HTML_HINTS_LOCK();
+    has = NULL != ox_default_options.html_hints;
+    HTML_HINTS_UNLOCK();
+
+    return has;
+}
+
+// Every default table is a copy of the built-in one, so the sizes match. The
+// smaller one still bounds the copy. With no default the built-in one is copied,
+// as Ox.sax_html with an :overlay parses with the table either way.
+static bool copy_default_hints(Hints hints) {
+    Hints def;
+    Hints src;
+
+    HTML_HINTS_LOCK();
+    def = ox_default_options.html_hints;
+    src = NULL == def ? ox_hints_html() : def;
+    memcpy(hints->hints, src->hints, sizeof(struct _hint) * (src->size < hints->size ? src->size : hints->size));
+    HTML_HINTS_UNLOCK();
+
+    return NULL != def;
+}
+
+// Readers only copy under the lock, so none of them still reads the old table.
+static Hints swap_default_hints(Hints hints) {
+    Hints old;
+
+    HTML_HINTS_LOCK();
+    old                           = ox_default_options.html_hints;
+    ox_default_options.html_hints = hints;
+    HTML_HINTS_UNLOCK();
+
+    return old;
+}
+
 static VALUE hints_to_overlay(Hints hints) {
     volatile VALUE overlay = rb_hash_new();
     Hint           h;
@@ -390,11 +465,18 @@ static VALUE get_def_opts(VALUE self) {
                      strip_namespace_sym,
                      rb_str_new(ox_default_options.strip_ns, strlen(ox_default_options.strip_ns)));
     }
-    if (NULL == ox_default_options.html_hints) {
+    if (!has_default_hints()) {
         // rb_hash_aset(opts, overlay_sym, hints_to_overlay(ox_hints_html()));
         rb_hash_aset(opts, overlay_sym, Qnil);
     } else {
-        rb_hash_aset(opts, overlay_sym, hints_to_overlay(ox_default_options.html_hints));
+        VALUE holder = TypedData_Wrap_Struct(0, &html_hints_type, NULL);
+        Hints hints  = ox_hints_alloc(ox_hints_html());
+
+        DATA_PTR(holder) = hints;
+        rb_hash_aset(opts, overlay_sym, copy_default_hints(hints) ? hints_to_overlay(hints) : Qnil);
+        DATA_PTR(holder) = NULL;
+        ox_hints_destroy(hints);
+        RB_GC_GUARD(holder);
     }
     return opts;
 }
@@ -420,22 +502,6 @@ static int set_overlay(VALUE key, VALUE value, VALUE ctx) {
     }
     return ST_CONTINUE;
 }
-
-static void html_hints_free(void *ptr) {
-    ox_hints_destroy((Hints)ptr);
-}
-
-static const rb_data_type_t html_hints_type = {
-    "Ox/html_hints",
-    {
-        NULL,
-        html_hints_free,
-        NULL,
-    },
-    0,
-    0,
-    RUBY_TYPED_FREE_IMMEDIATELY,
-};
 
 /* call-seq: sax_html_overlay() => Hash
  *
@@ -704,8 +770,7 @@ static VALUE set_def_opts(VALUE self, VALUE opts) {
     if (Qnil != holder) {
         DATA_PTR(holder) = NULL;
     }
-    ox_hints_destroy(ox_default_options.html_hints);
-    ox_default_options.html_hints = hints;
+    ox_hints_destroy(swap_default_hints(hints));
     if (Qnil != (v = rb_hash_lookup(opts, with_cdata_sym))) {
         ox_default_options.with_cdata = (Qtrue == v);
     }
@@ -1258,7 +1323,6 @@ static VALUE sax_html(int argc, VALUE *argv, VALUE self) {
     struct _saxOptions options;
     volatile VALUE     overlay = Qnil;
     VALUE              copy    = Qnil;
-    Hints              base;
 
     options.symbolize       = (No != ox_default_options.sym_keys);
     options.convert_special = ox_default_options.convert_special;
@@ -1296,14 +1360,21 @@ static VALUE sax_html(int argc, VALUE *argv, VALUE self) {
             overlay = v;
         }
     }
-    // Ox.default_options= frees the default table, and a callback or another
-    // thread of this Ractor can call it mid-parse, so the parse reads a copy. The
-    // GC frees it if set_overlay or the parse raises, or if a Fiber abandons it.
-    base = ox_default_options.html_hints;
-    if ((Qnil == overlay && NULL != base) || (Qnil != overlay && 0 < RHASH_SIZE(overlay))) {
+    // Ox.default_options= frees the default table, and a callback, another
+    // thread or another Ractor can call it mid-parse, so the parse reads a copy.
+    // The GC frees it if set_overlay or the parse raises, or if a Fiber abandons it.
+    if (Qnil == overlay ? has_default_hints() : 0 < RHASH_SIZE(overlay)) {
         copy           = TypedData_Wrap_Struct(0, &html_hints_type, NULL);
-        options.hints  = ox_hints_dup(NULL == base ? options.hints : base);
+        options.hints  = ox_hints_alloc(options.hints);
         DATA_PTR(copy) = options.hints;
+        if (!copy_default_hints(options.hints) && Qnil == overlay) {
+            // Another Ractor removed the default meanwhile. The built-in table
+            // itself is used then, as some checks compare against it.
+            DATA_PTR(copy) = NULL;
+            ox_hints_destroy(options.hints);
+            options.hints = ox_hints_html();
+            copy          = Qnil;
+        }
         if (Qnil != overlay) {
             rb_hash_foreach(overlay, set_overlay, (VALUE)options.hints);
         }
@@ -1548,6 +1619,7 @@ void Init_ox(void) {
     // Defining a constant below can run Ruby code that already parses, such as
     // a const_added hook.
     ox_entity_init();
+    HTML_HINTS_LOCK_INIT();
 #if HAVE_RB_EXT_RACTOR_SAFE
     rb_ext_ractor_safe(true);
 #endif

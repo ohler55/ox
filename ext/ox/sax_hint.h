@@ -34,6 +34,7 @@ typedef struct _hints {
 
 extern Hints ox_hints_html(void);
 extern Hint  ox_hint_find(Hints hints, const char *name);
+extern Hints ox_hints_alloc(Hints h);
 extern Hints ox_hints_dup(Hints h);
 extern void  ox_hints_destroy(Hints h);
 
