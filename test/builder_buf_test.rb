@@ -110,7 +110,7 @@ class BuilderBufTest < ::Test::Unit::TestCase
     end
   end
 
-  # Exercises buf_init()'s ALLOC_N and the two grow paths, then drops the
+  # Exercises buf_reserve()'s ALLOC_N and the two grow paths, then drops the
   # builders so buf_cleanup() runs. Valgrind grades this one.
   def test_oversized_buffers_are_released
     assert_nothing_raised do

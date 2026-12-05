@@ -134,14 +134,9 @@ inline static bool buf_write(Buf buf, const char *s, size_t len) {
     return true;
 }
 
-inline static void buf_init(Buf buf, int fd, long initial_size) {
-    if (sizeof(buf->base) < (size_t)initial_size) {
-        buf->head = ALLOC_N(char, initial_size);
-        buf->end  = buf->head + initial_size - 1;
-    } else {
-        buf->head = buf->base;
-        buf->end  = buf->base + sizeof(buf->base) - 1;
-    }
+inline static void buf_init(Buf buf, int fd) {
+    buf->head   = buf->base;
+    buf->end    = buf->base + sizeof(buf->base) - 1;
     buf->tail   = buf->head;
     buf->fd     = fd;
     buf->err    = false;
@@ -149,6 +144,15 @@ inline static void buf_init(Buf buf, int fd, long initial_size) {
 
     buf->io      = Qnil;
     buf->io_lost = 0;
+}
+
+// Only right after buf_init(), while head is still the inline buffer.
+inline static void buf_reserve(Buf buf, long size) {
+    if (sizeof(buf->base) < (size_t)size) {
+        buf->head = ALLOC_N(char, size);
+        buf->end  = buf->head + size - 1;
+        buf->tail = buf->head;
+    }
 }
 
 inline static void buf_cleanup(Buf buf) {
@@ -174,8 +178,8 @@ inline static void buf_append_string(Buf buf, const char *s, size_t slen) {
                 return;
             }
             buf->tail = buf->head;
-            // The buffer's capacity, not sizeof(base): init() may have taken a
-            // larger head.
+            // The buffer's capacity, not sizeof(base): buf_reserve() may have
+            // taken a larger head.
             if ((size_t)(buf->end - buf->head) <= slen) {
                 if (!buf_write(buf, s, slen)) {
                     buf->err = true;
