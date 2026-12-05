@@ -420,6 +420,22 @@ static int set_overlay(VALUE key, VALUE value, VALUE ctx) {
     return ST_CONTINUE;
 }
 
+static void html_hints_free(void *ptr) {
+    ox_hints_destroy((Hints)ptr);
+}
+
+static const rb_data_type_t html_hints_type = {
+    "Ox/html_hints",
+    {
+        NULL,
+        html_hints_free,
+        NULL,
+    },
+    0,
+    0,
+    RUBY_TYPED_FREE_IMMEDIATELY,
+};
+
 /* call-seq: sax_html_overlay() => Hash
  *
  * Returns an overlay hash that can be modified and used as an overlay in the
@@ -486,8 +502,24 @@ static VALUE set_def_opts(VALUE self, VALUE opts) {
                                {Qnil, 0}};
     YesNoOpt         o;
     VALUE            v;
+    VALUE            holder = Qnil;
+    Hints            hints  = NULL;
 
     Check_Type(opts, T_HASH);
+
+    // The to_str of an overlay key can raise or call Ox.default_options= again,
+    // so the new table is set up before any default changes and swapped in
+    // below. The GC frees it if anything raises first.
+    v = rb_hash_aref(opts, overlay_sym);
+    if (Qnil != v) {
+        Check_Type(v, T_HASH);
+        if (0 < RHASH_SIZE(v)) {
+            holder           = TypedData_Wrap_Struct(0, &html_hints_type, NULL);
+            hints            = ox_hints_dup(ox_hints_html());
+            DATA_PTR(holder) = hints;
+            rb_hash_foreach(v, set_overlay, (VALUE)hints);
+        }
+    }
 
     v = rb_hash_aref(opts, ox_encoding_sym);
     if (Qnil == v) {
@@ -668,30 +700,18 @@ static VALUE set_def_opts(VALUE self, VALUE opts) {
             rb_raise(ox_parse_error_class, "%s must be true or false.\n", rb_id2name(SYM2ID(o->sym)));
         }
     }
-    v = rb_hash_aref(opts, overlay_sym);
-    if (Qnil == v) {
-        ox_hints_destroy(ox_default_options.html_hints);
-        ox_default_options.html_hints = NULL;
-    } else {
-        int cnt;
-
-        Check_Type(v, T_HASH);
-        cnt = (int)RHASH_SIZE(v);
-        if (0 == cnt) {
-            ox_hints_destroy(ox_default_options.html_hints);
-            ox_default_options.html_hints = NULL;
-        } else {
-            ox_hints_destroy(ox_default_options.html_hints);
-            ox_default_options.html_hints = ox_hints_dup(ox_hints_html());
-            rb_hash_foreach(v, set_overlay, (VALUE)ox_default_options.html_hints);
-        }
+    if (Qnil != holder) {
+        DATA_PTR(holder) = NULL;
     }
+    ox_hints_destroy(ox_default_options.html_hints);
+    ox_default_options.html_hints = hints;
     if (Qnil != (v = rb_hash_lookup(opts, with_cdata_sym))) {
         ox_default_options.with_cdata = (Qtrue == v);
     }
 
     ox_default_options.element_key_mod = rb_hash_lookup2(opts, element_key_mod_sym, ox_default_options.element_key_mod);
     ox_default_options.attr_key_mod    = rb_hash_lookup2(opts, attr_key_mod_sym, ox_default_options.attr_key_mod);
+    RB_GC_GUARD(holder);
 
     return Qnil;
 }
@@ -1213,22 +1233,6 @@ static VALUE sax_parse(int argc, VALUE *argv, VALUE self) {
 
     return Qnil;
 }
-
-static void html_hints_free(void *ptr) {
-    ox_hints_destroy((Hints)ptr);
-}
-
-static const rb_data_type_t html_hints_type = {
-    "Ox/html_hints",
-    {
-        NULL,
-        html_hints_free,
-        NULL,
-    },
-    0,
-    0,
-    RUBY_TYPED_FREE_IMMEDIATELY,
-};
 
 /* call-seq: sax_html(handler, io, options)
  *
