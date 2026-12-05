@@ -32,8 +32,8 @@ static const rb_data_type_t ox_builder_type = {
     },
     0,
     0,
-    // io and buf.io are set only before the struct is wrapped, so no write needs
-    // a barrier.
+    // io and buf.io get anything but Qnil only before the struct is wrapped, so
+    // no write needs a barrier.
     RUBY_TYPED_WB_PROTECTED,
 };
 
@@ -382,6 +382,27 @@ static void init(Builder b, int fd, int indent, long initial_size) {
     b->closed_pos = -1;
 }
 
+// The next open may reuse the descriptor, so neither another close nor a later
+// write may reach it.
+static void release_file(Builder b) {
+    if (NULL != b->file) {
+        fclose(b->file);
+        b->file       = NULL;
+        b->buf.closed = true;
+    }
+}
+
+static void drop_elements(Builder b) {
+    for (; 0 <= b->depth; b->depth--) {
+        Element e = &b->stack[b->depth];
+
+        if (e->buf != e->name) {
+            free(e->name);
+            e->name = 0;
+        }
+    }
+}
+
 static void builder_mark(void *ptr) {
     // The builder writes to the IO's descriptor, not through the IO. A collected
     // IO closes that descriptor and the next open reuses it.
@@ -391,19 +412,14 @@ static void builder_mark(void *ptr) {
 
 static void builder_free(void *ptr) {
     Builder b;
-    Element e;
-    int     d;
 
     if (0 == ptr) {
         return;
     }
     b = (Builder)ptr;
+    release_file(b);
     buf_cleanup(&b->buf);
-    for (e = b->stack, d = b->depth; 0 <= d; d--, e++) {
-        if (e->name != e->buf) {
-            free(e->name);
-        }
-    }
+    drop_elements(b);
     xfree(ptr);
 }
 
@@ -464,13 +480,7 @@ static void bclose(Builder b) {
     b->col = 1;
     b->pos++;
     buf_finish(&b->buf);
-    if (NULL != b->file) {
-        fclose(b->file);
-        // The next open may reuse the descriptor, so neither another close nor a
-        // write after this one may reach it.
-        b->file       = NULL;
-        b->buf.closed = true;
-    }
+    release_file(b);
     raise_if_io_lost(b);
     b->closed_pos = b->pos;
 }
@@ -547,6 +557,30 @@ static VALUE builder_new(int argc, VALUE *argv, VALUE self) {
     }
 }
 
+static VALUE file_block(VALUE rb) {
+    Builder b;
+
+    TypedData_Get_Struct(rb, struct _builder, &ox_builder_type, b);
+    rb_yield(rb);
+    bclose(b);
+    RB_GC_GUARD(rb);
+
+    return Qnil;
+}
+
+// When the block raises or exits early, only what the builder already wrote out
+// to the file stays. The open elements are dropped without their end tags.
+static VALUE file_block_ensure(VALUE rb) {
+    Builder b;
+
+    TypedData_Get_Struct(rb, struct _builder, &ox_builder_type, b);
+    if (NULL != b->file) {
+        drop_elements(b);
+        release_file(b);
+    }
+    return Qnil;
+}
+
 /* call-seq: file(filename, options)
  *
  * Creates a new Builder that will write to a file.
@@ -557,7 +591,8 @@ static VALUE builder_new(int argc, VALUE *argv, VALUE self) {
  *   - +:size+ (Fixnum) the initial size of the string buffer
  */
 static VALUE builder_file(int argc, VALUE *argv, VALUE self) {
-    Builder b        = ALLOC(struct _builder);
+    Builder b;
+    VALUE   rb;
     int     indent   = ox_default_options.indent;
     long    buf_size = 0;
     FILE   *f;
@@ -566,10 +601,6 @@ static VALUE builder_file(int argc, VALUE *argv, VALUE self) {
         rb_raise(ox_arg_error_class, "missing filename");
     }
     Check_Type(*argv, T_STRING);
-    if (NULL == (f = fopen(StringValuePtr(*argv), "wb"))) {
-        xfree(b);
-        rb_raise(rb_eIOError, "%s\n", strerror(errno));
-    }
     if (2 == argc) {
         volatile VALUE v;
 
@@ -587,18 +618,26 @@ static VALUE builder_file(int argc, VALUE *argv, VALUE self) {
             buf_size = NUM2LONG(v);
         }
     }
-    b->file = f;
+    // The builder is set up on its inline buffer and wrapped before a larger
+    // buffer is allocated, so the GC frees it if that raises. The file is
+    // opened last, so a raise before it leaves the file as it was.
+    b       = ALLOC(struct _builder);
+    b->file = NULL;
     b->io   = Qnil;
-    init(b, fileno(f), indent, buf_size);
+    init(b, 0, indent, 0);
+    rb = TypedData_Wrap_Struct(builder_class, &ox_builder_type, b);
+    buf_init(&b->buf, 0, buf_size);
+    if (NULL == (f = fopen(StringValuePtr(*argv), "wb"))) {
+        rb_raise(rb_eIOError, "%s\n", strerror(errno));
+    }
+    b->file   = f;
+    b->buf.fd = fileno(f);
 
     if (rb_block_given_p()) {
-        volatile VALUE rb = TypedData_Wrap_Struct(builder_class, &ox_builder_type, b);
-        rb_yield(rb);
-        bclose(b);
+        rb_ensure(file_block, rb, file_block_ensure, rb);
         return Qnil;
-    } else {
-        return TypedData_Wrap_Struct(builder_class, &ox_builder_type, b);
     }
+    return rb;
 }
 
 /* call-seq: io(io, options)
