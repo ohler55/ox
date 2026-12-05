@@ -58,4 +58,14 @@ class DefaultOptionsOverlayTest < ::Test::Unit::TestCase
     assert_equal({ 'span' => :inactive }, changed_overlay)
     assert_nil(Ox.default_options[:mode])
   end
+
+  def test_later_option_that_raises_keeps_the_previous_overlay
+    assert_raise(Ox::ParseError) { Ox.default_options = { mode: :bad, overlay: { 'p' => :block } } }
+    assert_equal({ 'span' => :inactive }, changed_overlay)
+  end
+
+  def test_empty_overlay_clears_the_default
+    Ox.default_options = { overlay: {} }
+    assert_nil(Ox.default_options[:overlay])
+  end
 end
