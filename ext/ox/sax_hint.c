@@ -157,13 +157,20 @@ Hints ox_hints_html(void) {
     return &html_hints;
 }
 
-Hints ox_hints_dup(Hints h) {
+Hints ox_hints_alloc(Hints h) {
     Hints nh = ALLOC(struct _hints);
 
     nh->hints = ALLOC_N(struct _hint, h->size);
+    nh->size  = h->size;
+    nh->name  = h->name;
+
+    return nh;
+}
+
+Hints ox_hints_dup(Hints h) {
+    Hints nh = ox_hints_alloc(h);
+
     memcpy(nh->hints, h->hints, sizeof(struct _hint) * h->size);
-    nh->size = h->size;
-    nh->name = h->name;
 
     return nh;
 }
