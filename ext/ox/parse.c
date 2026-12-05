@@ -1166,6 +1166,11 @@ static char *read_name_token(PInfo pi) {
                 break;
             } else if ('*' == *pi->options->strip_ns && '\0' == pi->options->strip_ns[1]) {
                 start = pi->s + 1;
+            } else if (strlen(pi->options->strip_ns) != (size_t)(pi->s - start)) {
+                // The compare below stops at the length of the namespace in the
+                // document, so without this every prefix of the namespace to
+                // strip, and an empty namespace, matched it as well.
+                break;
             } else if (0 == strncmp(pi->options->strip_ns, start, pi->s - start)) {
                 start = pi->s + 1;
             }
