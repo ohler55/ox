@@ -32,8 +32,8 @@ static const rb_data_type_t ox_builder_type = {
     },
     0,
     0,
-    // io and buf.io get anything but Qnil only before the struct is wrapped, so
-    // no write needs a barrier.
+    // io and buf.io are set only before the struct is wrapped, so no write needs
+    // a barrier.
     RUBY_TYPED_WB_PROTECTED,
 };
 
@@ -370,8 +370,8 @@ static int append_attr(VALUE key, VALUE value, VALUE bv) {
     return ST_CONTINUE;
 }
 
-static void init(Builder b, int fd, int indent, long initial_size) {
-    buf_init(&b->buf, fd, initial_size);
+static void init(Builder b, int fd, int indent) {
+    buf_init(&b->buf, fd);
     b->indent    = indent;
     *b->encoding = '\0';
     b->depth     = -1;
@@ -421,6 +421,27 @@ static void builder_free(void *ptr) {
     buf_cleanup(&b->buf);
     drop_elements(b);
     xfree(ptr);
+}
+
+// The builder is wrapped before a buffer larger than the inline one is
+// allocated, so the GC frees it if that raises. Until the descriptor is set,
+// the builder writes only to its own buffer, even if found through ObjectSpace.
+static VALUE new_builder(Builder *bp, int fd, VALUE io, bool check_io, int indent, long buf_size) {
+    Builder b = ALLOC(struct _builder);
+    VALUE   rb;
+
+    b->file = NULL;
+    b->io   = io;
+    init(b, 0, indent);
+    if (check_io) {
+        b->buf.io = io;
+    }
+    rb = TypedData_Wrap_Struct(builder_class, &ox_builder_type, b);
+    buf_reserve(&b->buf, buf_size);
+    b->buf.fd = fd;
+    *bp       = b;
+
+    return rb;
 }
 
 static void pop(Builder b) {
@@ -520,7 +541,8 @@ static VALUE to_s(Builder b) {
  *   - +:size+ (Fixnum) the initial size of the string buffer
  */
 static VALUE builder_new(int argc, VALUE *argv, VALUE self) {
-    Builder b        = ALLOC(struct _builder);
+    Builder b;
+    VALUE   rb;
     int     indent   = ox_default_options.indent;
     long    buf_size = 0;
 
@@ -541,20 +563,19 @@ static VALUE builder_new(int argc, VALUE *argv, VALUE self) {
             buf_size = NUM2LONG(v);
         }
     }
-    b->file = NULL;
-    b->io   = Qnil;
-    init(b, 0, indent, buf_size);
+    rb = new_builder(&b, 0, Qnil, false, indent, buf_size);
 
     if (rb_block_given_p()) {
-        volatile VALUE rb = TypedData_Wrap_Struct(builder_class, &ox_builder_type, b);
+        VALUE s;
 
         rb_yield(rb);
         bclose(b);
+        s = to_s(b);
+        RB_GC_GUARD(rb);
 
-        return to_s(b);
-    } else {
-        return TypedData_Wrap_Struct(builder_class, &ox_builder_type, b);
+        return s;
     }
+    return rb;
 }
 
 static VALUE file_block(VALUE rb) {
@@ -618,15 +639,8 @@ static VALUE builder_file(int argc, VALUE *argv, VALUE self) {
             buf_size = NUM2LONG(v);
         }
     }
-    // The builder is set up on its inline buffer and wrapped before a larger
-    // buffer is allocated, so the GC frees it if that raises. The file is
-    // opened last, so a raise before it leaves the file as it was.
-    b       = ALLOC(struct _builder);
-    b->file = NULL;
-    b->io   = Qnil;
-    init(b, 0, indent, 0);
-    rb = TypedData_Wrap_Struct(builder_class, &ox_builder_type, b);
-    buf_init(&b->buf, 0, buf_size);
+    // The file is opened last, so a raise before it leaves the file as it was.
+    rb = new_builder(&b, 0, Qnil, false, indent, buf_size);
     if (NULL == (f = fopen(StringValuePtr(*argv), "wb"))) {
         rb_raise(rb_eIOError, "%s\n", strerror(errno));
     }
@@ -655,6 +669,7 @@ static VALUE builder_file(int argc, VALUE *argv, VALUE self) {
  */
 static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
     Builder        b;
+    VALUE          rb;
     int            indent   = ox_default_options.indent;
     long           buf_size = 0;
     int            fd;
@@ -686,25 +701,17 @@ static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
         }
     }
     // Only an IO can be checked. Anything else that has a fileno, such as a
-    // Tempfile, is written to as before. Everything that can raise comes before
-    // the builder is allocated, so that a raise leaves nothing behind.
+    // Tempfile, is written to as before.
     check_io = 0 < fd && RB_TYPE_P(*argv, T_FILE) && buf_io_fd(*argv) == fd;
-    b        = ALLOC(struct _builder);
-    b->file  = NULL;
-    b->io    = *argv;
-    init(b, fd, indent, buf_size);
-    if (check_io) {
-        b->buf.io = *argv;
-    }
+    rb       = new_builder(&b, fd, *argv, check_io, indent, buf_size);
 
     if (rb_block_given_p()) {
-        volatile VALUE rb = TypedData_Wrap_Struct(builder_class, &ox_builder_type, b);
         rb_yield(rb);
         bclose(b);
+        RB_GC_GUARD(rb);
         return Qnil;
-    } else {
-        return TypedData_Wrap_Struct(builder_class, &ox_builder_type, b);
     }
+    return rb;
 }
 
 /* call-seq: instruct(decl,options)
