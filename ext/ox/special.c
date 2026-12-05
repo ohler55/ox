@@ -91,7 +91,6 @@ typedef struct _cache {
 } *Cache;
 
 static struct _cache entity_cache;
-static bool          inited = false;
 
 // HTML entities such as &amp;. This is a complete list from the HTML 5 spec.
 static struct _slot entities[] = {
@@ -391,22 +390,20 @@ static Slot cache_get(const char *key) {
     return NULL;
 }
 
-static void cache_init(void) {
+// Built once when the extension loads. Parsers in several Ractors look entities
+// up at the same time, so after that the table is only read.
+void ox_entity_init(void) {
     Slot e = entities;
 
     memset(&entity_cache, 0, sizeof(struct _cache));
     for (; NULL != e->key; e++) {
         cache_set(e);
     }
-    inited = true;
 }
 
 char *ox_entity_lookup(char *text, const char *key) {
-    Slot s = entities;
+    Slot s;
 
-    if (!inited) {
-        cache_init();
-    }
     if (NULL == (s = cache_get(key))) {
         return NULL;
     }

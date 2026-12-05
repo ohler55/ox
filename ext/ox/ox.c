@@ -22,6 +22,7 @@
 #include "intern.h"
 #include "ruby.h"
 #include "sax.h"
+#include "special.h"
 
 /* maximum to allocate on the stack, arbitrary limit */
 #define SMALL_XML 4096
@@ -1544,6 +1545,9 @@ static VALUE cache8_test(VALUE self) {
 #endif
 
 void Init_ox(void) {
+    // Defining a constant below can run Ruby code that already parses, such as
+    // a const_added hook.
+    ox_entity_init();
 #if HAVE_RB_EXT_RACTOR_SAFE
     rb_ext_ractor_safe(true);
 #endif
