@@ -75,12 +75,14 @@ jobs:
           cp ext/ox/ox.so lib/ox/
           ruby test/tests.rb
           ruby test/sax/sax_test.rb
+          ruby test/default_overlay_ractor_test.rb
           ruby test/load_ractor_test.rb
           ruby test/sax/ractor_test.rb
           # The same files rake test runs; see the Rakefile for the exclusions.
           find test -name '*_test.rb' ! -path test/cache_test.rb ! -path test/cache8_test.rb \
             ! -path test/sax/smart_test.rb ! -path test/sax/sax_test.rb \
-            ! -path test/load_ractor_test.rb ! -path test/sax/ractor_test.rb | sort |
+            ! -path test/default_overlay_ractor_test.rb ! -path test/load_ractor_test.rb \
+            ! -path test/sax/ractor_test.rb | sort |
             xargs ruby -e 'files = ARGV.dup; ARGV.clear; files.each { |f| require File.expand_path(f) }'
           EOF
           docker run --rm --platform linux/386 -v "$PWD:/ox" -v "$RUNNER_TEMP:/ci" -w /ox ruby:4.0 sh /ci/i386.sh
