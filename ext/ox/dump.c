@@ -1277,15 +1277,20 @@ static int dump_gen_attr(VALUE key, VALUE value, VALUE ov) {
     case T_STRING: break;
     default: kv = rb_String(key); break;
     }
+    // rb_String() runs the value's to_s, Ruby code that can replace the String
+    // kv is: the to_s of a key that is not a String returns any String it
+    // likes, and a Hash that compares by identity keeps a String key as it is.
+    // The name used to be read from kv before this ran, and then written from
+    // the freed buffer, so convert the value before anything of the key is read.
+    if (!RB_TYPE_P(value, T_STRING)) {
+        value = rb_String(value);
+    }
     // Every arm above leaves kv a String, so no second type check is needed.
     ks   = RSTRING_PTR(kv);
     klen = (size_t)RSTRING_LEN(kv);
     // Before the space, so a rescued raise leaves the element as it was. The
     // NUL this used to check for on its own is the low end of the same set.
     check_name_chars(ks, klen, true);
-    if (!RB_TYPE_P(value, T_STRING)) {
-        value = rb_String(value);
-    }
     size = 4 + klen + RSTRING_LEN(value);
     if (out->end - out->cur <= (long)size) {
         grow(out, size);
