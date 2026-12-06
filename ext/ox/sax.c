@@ -1466,6 +1466,11 @@ static char read_name_token(SaxDrive dr) {
                 break;
             } else if ('*' == *dr->options.strip_ns && '\0' == dr->options.strip_ns[1]) {
                 dr->buf.str = dr->buf.tail;
+            } else if (strlen(dr->options.strip_ns) != (size_t)(dr->buf.tail - dr->buf.str - 1)) {
+                // The compares below stop at the length of the namespace in the
+                // document, so without this every prefix of the namespace to
+                // strip, and an empty namespace, matched it as well.
+                break;
             } else if (dr->options.smart &&
                        0 == strncasecmp(dr->options.strip_ns, dr->buf.str, dr->buf.tail - dr->buf.str - 1)) {
                 dr->buf.str = dr->buf.tail;
