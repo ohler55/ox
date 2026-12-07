@@ -163,10 +163,9 @@ static void check_class_or_module(VALUE clas, const char *part) {
 }
 
 static VALUE classname2class(const char *name, PInfo pi, VALUE base_class) {
-    VALUE *slot;
-    VALUE  clas;
+    VALUE clas;
 
-    if (Qundef == (clas = slot_cache_get(ox_class_cache, name, &slot, 0))) {
+    if (Qundef == (clas = slot_cache_get(ox_class_cache, name))) {
         char        class_name[1024];
         char       *s;
         char       *class_name_end = class_name + sizeof(class_name) - 1;
@@ -200,10 +199,11 @@ static VALUE classname2class(const char *name, PInfo pi, VALUE base_class) {
         *s = '\0';
         if (Qundef != (clas = resolve_classname(clas, class_name, pi->options->effort, base_class))) {
             check_class_or_module(clas, class_name);
-            *slot = clas;
-            // slot_cache_get() moves values to other slots, so register the
-            // class itself. That also keeps it from being moved.
-            rb_gc_register_mark_object(clas);
+            // The GC does not mark the nodes of the cache, so register the class.
+            // That also keeps it from being moved.
+            if (slot_cache_set(ox_class_cache, name, clas)) {
+                rb_gc_register_mark_object(clas);
+            }
         }
     }
     return clas;
