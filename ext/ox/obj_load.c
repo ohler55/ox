@@ -1038,8 +1038,8 @@ static void debug_stack(PInfo pi, const char *comment) {
 
                     v   = rb_String(h->var);
                     key = StringValuePtr(v);
-                } else if (ObjectCode == (h - 1)->type || ExceptionCode == (h - 1)->type ||
-                           RangeCode == (h - 1)->type || StructCode == (h - 1)->type) {
+                } else if (pi->helpers.head < h && (ObjectCode == (h - 1)->type || ExceptionCode == (h - 1)->type ||
+                                                    RangeCode == (h - 1)->type || StructCode == (h - 1)->type)) {
                     key = rb_id2name(h->var);
                 } else {
                     printf("%s*** corrupt stack ***\n", indent);
