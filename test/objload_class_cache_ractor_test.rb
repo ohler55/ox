@@ -2,7 +2,8 @@
 # frozen_string_literal: true
 
 # Regression test: the class name cache of object mode was changed by Ractors
-# at the same time, so a name could come back as another class.
+# at the same time, so a name could come back as another class. On Ruby 4.1 a
+# class that a Ractor other than the main one cached was also collected.
 
 $LOAD_PATH << File.join(File.dirname(__FILE__), '../lib')
 $LOAD_PATH << File.join(File.dirname(__FILE__), '../ext')
@@ -14,6 +15,29 @@ require 'tempfile'
 require 'ox'
 
 class ObjLoadClassCacheRactorTest < ::Test::Unit::TestCase
+  # Ruby 4.1 did not keep a class that a Ractor other than the main one cached,
+  # once its constant was gone. 1100 fill more than one chunk of the cache. A
+  # NameError for the removed constant would be fine too.
+  GC_SCRIPT = <<~'RUBY'
+    $LOAD_PATH.unshift(*ARGV)
+    require 'ox'
+    Warning[:experimental] = false
+    names = Array.new(1100) { |i| "RemovedLater#{i}" }
+    names.each { |n| Object.const_set(n, Class.new) }
+    r = Ractor.new(Ractor.make_shareable(names)) do |ns|
+      ns.map { |n| Ox.load(%(<o c="#{n}"/>), mode: :object).class.name }
+    end
+    r.respond_to?(:value) ? r.value : r.take
+    names.each { |n| Object.send(:remove_const, n) }
+    3.times { GC.start(full_mark: true, immediate_sweep: true) }
+    names.each do |n|
+      got = Ox.load(%(<c c="#{n}"/>), mode: :object)
+      abort(got.inspect) unless got.is_a?(Class) && n == got.name
+    rescue NameError
+      nil
+    end
+  RUBY
+
   # A Ractor stops in const_missing while it resolves Qx, and the main Ractor
   # loads Q meanwhile. That moved the node the Ractor then stored Qx's class in.
   ORDER_SCRIPT = <<~'RUBY'
@@ -79,14 +103,13 @@ class ObjLoadClassCacheRactorTest < ::Test::Unit::TestCase
     abort("#{wrong.size} wrong, first #{wrong.first}") unless wrong.empty?
   RUBY
 
+  def test_class_cached_in_another_ractor_survives_gc
+    omit_unless_ractors_finish
+    run_in_new_process(GC_SCRIPT)
+  end
+
   def test_name_loaded_while_another_resolves
-    omit('needs Ractor') unless defined?(Ractor) && RUBY_ENGINE == 'ruby'
-    # ruby_memcheck sets this. Valgrind follows the child too, and reports
-    # reads in Ruby's own cleanup of the Ractors at exit.
-    omit('skipped under Valgrind') if ENV['RUBY_MEMCHECK_RUNNING']
-    # Ruby 3.4 does not finish the Ractors with RUBY_MAX_CPU=1, here or in the
-    # other Ractor tests.
-    omit('Ruby 3.4 with RUBY_MAX_CPU=1') if RUBY_VERSION.start_with?('3.4.') && 1 == ENV['RUBY_MAX_CPU']&.to_i
+    omit_unless_ractors_finish
     run_in_new_process(ORDER_SCRIPT)
   end
 
@@ -100,6 +123,16 @@ class ObjLoadClassCacheRactorTest < ::Test::Unit::TestCase
     max_cpu = Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.4') ? ENV['RUBY_MAX_CPU']&.to_i : nil
     omit('needs two CPUs') if Etc.nprocessors < 2 || max_cpu == 1
     run_in_new_process(RACE_SCRIPT)
+  end
+
+  def omit_unless_ractors_finish
+    omit('needs Ractor') unless defined?(Ractor) && RUBY_ENGINE == 'ruby'
+    # ruby_memcheck sets this. Valgrind follows the child too, and reports
+    # reads in Ruby's own cleanup of the Ractors at exit.
+    omit('skipped under Valgrind') if ENV['RUBY_MEMCHECK_RUNNING']
+    # Ruby 3.4 does not finish the Ractors with RUBY_MAX_CPU=1, here or in the
+    # other Ractor tests.
+    omit('Ruby 3.4 with RUBY_MAX_CPU=1') if RUBY_VERSION.start_with?('3.4.') && 1 == ENV['RUBY_MAX_CPU']&.to_i
   end
 
   # A process that has run Ractors can hang later on old Rubies, so they run in
