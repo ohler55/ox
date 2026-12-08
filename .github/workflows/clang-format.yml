@@ -29,6 +29,6 @@ jobs:
         persist-credentials: false
 
     - name: Run clang-format style check
-      uses: jidicula/clang-format-action@v4.18.0
+      uses: jidicula/clang-format-action@v4.19.0
       with:
         clang-format-version: 19
