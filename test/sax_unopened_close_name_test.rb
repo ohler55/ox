@@ -78,6 +78,12 @@ class SaxUnopenedCloseNameTest < ::Test::Unit::TestCase
     assert_equal([[:start, :div], [:start, :span], [:end, :span], [:end, :div]], handler.names)
   end
 
+  # The byte after the close tag is the last one read, or there is none.
+  def test_close_at_the_end_of_the_input
+    assert_equal([[:start, :a], [:start, :b], [:end, :b], [:end, :a]], parse("<a></b>\n").names)
+    assert_equal([[:start, :a], [:start, :b], [:end, :b], [:end, :a]], parse('<a></b   >').names)
+  end
+
   # Everything below must keep working.
 
   def test_no_white_before_close
