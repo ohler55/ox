@@ -199,11 +199,7 @@ static VALUE classname2class(const char *name, PInfo pi, VALUE base_class) {
         *s = '\0';
         if (Qundef != (clas = resolve_classname(clas, class_name, pi->options->effort, base_class))) {
             check_class_or_module(clas, class_name);
-            // The GC does not mark the nodes of the cache, so register the class.
-            // That also keeps it from being moved.
-            if (slot_cache_set(ox_class_cache, name, clas)) {
-                rb_gc_register_mark_object(clas);
-            }
+            slot_cache_set(ox_class_cache, name, clas);
         }
     }
     return clas;

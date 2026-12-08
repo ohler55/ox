@@ -18,6 +18,17 @@
 #include <ruby/thread_native.h>
 #endif
 
+#include "ruby/version.h"
+
+// Ruby 4.1 ignores rb_gc_register_mark_object() in a Ractor that did not make
+// the class, so from 4.1 on the cache marks the values it has held instead.
+// TruffleRuby keeps only registered classes.
+#if 40100 <= RUBY_API_VERSION_CODE && !defined(TRUFFLERUBY)
+#define SLOT_CACHE_MARKS 1
+#else
+#define SLOT_CACHE_MARKS 0
+#endif
+
 typedef struct _slotNode {
     /* The key is a length byte followed by the key as a string. If the key is longer than 254 characters then the
        length is 255. The key can be for a premature value and in that case the length byte is greater than the length
@@ -28,11 +39,31 @@ typedef struct _slotNode {
     struct _slotNode *slots[16];
 } *SlotNode;
 
+#if SLOT_CACHE_MARKS
+// Chunks are never moved or freed, so the mark function can read the values
+// it counted under the lock after it lets the lock go.
+#define MARK_CHUNK_SIZE 1024
+
+typedef struct _markChunk {
+    struct _markChunk *next;
+    VALUE              values[MARK_CHUNK_SIZE];
+} *MarkChunk;
+#endif
+
 // Ractors look up and add class names in parallel, and adding one moves keys
-// between nodes. Nodes and keys come from malloc, as a GC waits for every
-// Ractor and one may be waiting for this lock.
+// between nodes. Nodes, keys and mark chunks come from malloc, as a GC can
+// wait for every Ractor and one may be waiting for this lock.
 struct _slotCache {
     struct _slotNode root;
+#if SLOT_CACHE_MARKS
+    VALUE        self;
+    MarkChunk    marks;
+    MarkChunk    last;
+    size_t       mark_cnt;
+    VALUE       *seen;
+    size_t       seen_capa;
+    unsigned int seen_shift;
+#endif
 #ifdef HAVE_PTHREAD_MUTEX_INIT
     pthread_mutex_t mutex;
 #else
@@ -51,6 +82,40 @@ struct _slotCache {
 #endif
 
 static void slot_print(SlotNode cache, unsigned int depth);
+
+#if SLOT_CACHE_MARKS
+// rb_gc_mark() calls back into Ruby while ObjectSpace walks references, and
+// that can start a GC that calls this again, so the values are marked
+// without the lock.
+static void slot_cache_mark(void *ptr) {
+    SlotCache c = (SlotCache)ptr;
+    MarkChunk chunk;
+    size_t    cnt;
+    size_t    i;
+
+    SLOT_LOCK(c);
+    chunk = c->marks;
+    cnt   = c->mark_cnt;
+    SLOT_UNLOCK(c);
+    for (i = 0; i < cnt; i++) {
+        if (0 < i && 0 == i % MARK_CHUNK_SIZE) {
+            chunk = chunk->next;
+        }
+        rb_gc_mark(chunk->values[i % MARK_CHUNK_SIZE]);
+    }
+}
+
+static const rb_data_type_t slot_cache_type = {
+    "Ox/SlotCache",
+    {
+        slot_cache_mark,
+        NULL,
+        NULL,
+    },
+    0,
+    0,
+};
+#endif
 
 static char *form_key(const char *s) {
     size_t len = strlen(s);
@@ -81,6 +146,10 @@ void slot_cache_new(SlotCache *cache) {
     c->root.value = Qundef;
     SLOT_LOCK_INIT(c);
     *cache = c;
+#if SLOT_CACHE_MARKS
+    rb_gc_register_address(&c->self);
+    c->self = TypedData_Wrap_Struct(0, &slot_cache_type, c);
+#endif
 }
 
 // Returns NULL when an allocation fails, and the name is then not cached. The
@@ -215,6 +284,69 @@ slot_cache_get(SlotCache cache, const char *key) {
     return value;
 }
 
+#if SLOT_CACHE_MARKS
+static size_t seen_slot(VALUE *seen, size_t capa, unsigned int shift, VALUE value) {
+    size_t i = (size_t)(((uint64_t)value * 0x9E3779B97F4A7C15ULL) >> shift);
+
+    while (0 != seen[i] && value != seen[i]) {
+        i = (i + 1) & (capa - 1);
+    }
+    return i;
+}
+
+// Each value goes in the chunks once, so the GC marks a class once however
+// many names lead to it.
+static bool mark_add(SlotCache cache, VALUE value) {
+    size_t i;
+
+    if (0 < cache->seen_capa &&
+        value == cache->seen[seen_slot(cache->seen, cache->seen_capa, cache->seen_shift, value)]) {
+        return true;
+    }
+    if (cache->seen_capa <= (cache->mark_cnt + 1) * 2) {
+        size_t       capa  = 0 == cache->seen_capa ? 256 : cache->seen_capa * 2;
+        unsigned int shift = 0 == cache->seen_capa ? 56 : cache->seen_shift - 1;
+        VALUE       *seen  = calloc(capa, sizeof(VALUE));
+
+        if (NULL == seen) {
+            return false;
+        }
+        for (i = 0; i < cache->seen_capa; i++) {
+            if (0 != cache->seen[i]) {
+                seen[seen_slot(seen, capa, shift, cache->seen[i])] = cache->seen[i];
+            }
+        }
+        free(cache->seen);
+        cache->seen       = seen;
+        cache->seen_capa  = capa;
+        cache->seen_shift = shift;
+    }
+    i = cache->mark_cnt % MARK_CHUNK_SIZE;
+    if (0 == i) {
+        MarkChunk chunk = calloc(1, sizeof(struct _markChunk));
+
+        if (NULL == chunk) {
+            return false;
+        }
+        if (NULL == cache->last) {
+            cache->marks = chunk;
+        } else {
+            cache->last->next = chunk;
+        }
+        cache->last = chunk;
+    }
+    cache->last->values[i] = value;
+    cache->mark_cnt++;
+    cache->seen[seen_slot(cache->seen, cache->seen_capa, cache->seen_shift, value)] = value;
+
+    return true;
+}
+#else
+static bool mark_add(SlotCache cache, VALUE value) {
+    return true;
+}
+#endif
+
 bool slot_cache_set(SlotCache cache, const char *key, VALUE value) {
     SlotNode node;
     bool     changed = false;
@@ -225,11 +357,18 @@ bool slot_cache_set(SlotCache cache, const char *key, VALUE value) {
     if (NULL == (node = slot_lookup(&cache->root, key))) {
         node = slot_find(&cache->root, key);
     }
-    if (NULL != node && value != node->value) {
+    if (NULL != node && value != node->value && mark_add(cache, value)) {
         node->value = value;
         changed     = true;
     }
     SLOT_UNLOCK(cache);
+#if !SLOT_CACHE_MARKS
+    // The GC does not mark the nodes of the cache, so register the value.
+    // That also keeps it from being moved.
+    if (changed) {
+        rb_gc_register_mark_object(value);
+    }
+#endif
     return changed;
 }
 
