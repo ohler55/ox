@@ -43,6 +43,12 @@ inline static void check_name_chars(const char *str, size_t size, bool attr) {
     const unsigned char *bad  = xml_first_bad_name((const unsigned char *)str, size, ends);
     const char          *kind = attr ? "an attribute" : "an element";
 
+    // No name at all ends the construct the same way a byte in one does. An
+    // element with no name is written "<>" and closed with "</>", which reads
+    // back as the end tag of whatever element is open around it.
+    if (0 == size) {
+        rb_raise(ox_syntax_error_class, "%s name can not be empty.", attr ? "An attribute" : "An element");
+    }
     if (NULL == bad) {
         return;
     }
