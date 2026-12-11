@@ -9,6 +9,16 @@
 #include "ox.h"
 #include "ruby/version.h"
 
+// Ruby 4.1 lets the GC of the Ractor that made an unshareable object free it,
+// even while the cache still hands it to other Ractors. TruffleRuby has
+// neither that GC nor rb_obj_set_shareable().
+#if 40100 <= RUBY_API_VERSION_CODE && !defined(TRUFFLERUBY)
+#include "ruby/ractor.h"
+#define SHARE_CACHED_STRINGS 1
+#else
+#define SHARE_CACHED_STRINGS 0
+#endif
+
 // These are statics but in an attempt to stop the cross linking or maybe
 // something in Ruby they all have been given an ox prefix.
 static struct _cache *ox_str_cache = NULL;
@@ -21,7 +31,15 @@ static struct _cache *ox_id_cache = NULL;
 static VALUE          ox_id_cache_obj;
 
 static VALUE form_str(const char *str, size_t len) {
-    return rb_str_freeze(rb_utf8_str_new(str, len));
+    VALUE s = rb_str_freeze(rb_utf8_str_new(str, len));
+
+#if SHARE_CACHED_STRINGS
+    // Longer names are not cached, and a shareable String waits for a global GC.
+    if (len < CACHE_MAX_KEY) {
+        RB_OBJ_SET_SHAREABLE(s);
+    }
+#endif
+    return s;
 }
 
 static VALUE form_sym(const char *str, size_t len) {
