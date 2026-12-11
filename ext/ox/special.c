@@ -377,17 +377,30 @@ static void cache_set(Slot s) {
     *bucket = s;
 }
 
+// calc_hash() folds case, so the capital and the small form of a name share a
+// bucket and a hash, and the case insensitive compare answered with whichever
+// of the two ox_entity_init() left at the front of the chain. The table is the
+// HTML 5 list, which holds the two forms as separate references, so take an
+// exact match where there is one. The folded compare stays as a fallback, so a
+// spelling that only ever matched that way resolves as before.
 static Slot cache_get(const char *key) {
     int64_t h      = calc_hash(key);
     Slot   *bucket = get_bucketp(h);
+    Slot    fold   = NULL;
     Slot    s;
 
     for (s = *bucket; NULL != s; s = s->next) {
-        if (h == (int64_t)s->hash && 0 == strcasecmp(s->key, key)) {
+        if (h != (int64_t)s->hash) {
+            continue;
+        }
+        if (0 == strcmp(s->key, key)) {
             return s;
         }
+        if (NULL == fold && 0 == strcasecmp(s->key, key)) {
+            fold = s;
+        }
     }
-    return NULL;
+    return fold;
 }
 
 // Built once when the extension loads. Parsers in several Ractors look entities
