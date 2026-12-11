@@ -108,10 +108,13 @@ static void append_indent(Builder b) {
     // pos and not the buffer: a file builder empties the buffer on every flush,
     // which would read as the start of the document again.
     if (0 < b->pos) {
-        int cnt = (b->indent * (b->depth + 1)) + 1;
+        int max = (int)sizeof(indent_spaces) - 1;
+        // Capped first, as a large :indent would overflow the int product.
+        int indent = b->indent < max ? b->indent : max;
+        int cnt    = (indent * (b->depth + 1)) + 1;
 
-        if (sizeof(indent_spaces) <= (size_t)cnt) {
-            cnt = sizeof(indent_spaces) - 1;
+        if (max < cnt) {
+            cnt = max;
         }
         buf_append_string(&b->buf, indent_spaces, cnt);
         b->line++;
