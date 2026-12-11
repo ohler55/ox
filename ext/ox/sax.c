@@ -1296,11 +1296,14 @@ static int read_jump_term(Buf buf, const char *pat) {
     if ('/' != buf_next_non_white(buf)) {
         return 0;
     }
-    if (*pat != tolower(buf_next_non_white(buf))) {
+    // A document byte over 0x7F is negative where char is signed, and tolower()
+    // is only defined for an unsigned char value or EOF. An implementation that
+    // indexes a table with the argument reads outside it.
+    if (*pat != tolower((unsigned char)buf_next_non_white(buf))) {
         return 0;
     }
     for (pat++; '\0' != *pat; pat++) {
-        if (*pat != tolower(buf_get(buf))) {
+        if (*pat != tolower((unsigned char)buf_get(buf))) {
             return 0;
         }
     }
