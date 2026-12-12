@@ -1289,29 +1289,33 @@ END_OF_BUF:
     return c;
 }
 
+// True if the '<' just read starts the end tag for pat. On a match the buffer
+// is put back so the end tag is read again. On a miss it is put back only when
+// the look ahead stopped at a '<', which read_jump() must still try. Other
+// bytes stay read as before. A NUL among them, read from an IO, would
+// otherwise end the scan as if the input ended there.
 static int read_jump_term(Buf buf, const char *pat) {
     struct _checkPt cp;
+    char            c;
+    int             match = 0;
 
     buf_checkpoint(buf, &cp);  // right after <
-    if ('/' != buf_next_non_white(buf)) {
-        return 0;
-    }
     // A document byte over 0x7F is negative where char is signed, and tolower()
     // is only defined for an unsigned char value or EOF. An implementation that
     // indexes a table with the argument reads outside it.
-    if (*pat != tolower((unsigned char)buf_next_non_white(buf))) {
-        return 0;
-    }
-    for (pat++; '\0' != *pat; pat++) {
-        if (*pat != tolower((unsigned char)buf_get(buf))) {
-            return 0;
+    if ('/' == (c = buf_next_non_white(buf)) && *pat == tolower((unsigned char)(c = buf_next_non_white(buf)))) {
+        for (pat++; '\0' != *pat; pat++) {
+            if (*pat != tolower((unsigned char)(c = buf_get(buf)))) {
+                break;
+            }
         }
+        match = ('\0' == *pat && '>' == (c = buf_next_non_white(buf)));
     }
-    if ('>' != buf_next_non_white(buf)) {
-        return 0;
+    if (match || '<' == c) {
+        buf_checkback(buf, &cp);
     }
-    buf_checkback(buf, &cp);
-    return 1;
+
+    return match;
 }
 
 static char read_jump(SaxDrive dr, const char *pat) {
