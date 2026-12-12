@@ -101,7 +101,7 @@ module Ox
       raise 'the argument to replace_text() must be a String' unless txt.is_a?(String)
 
       if !instance_variable_defined?(:@nodes) or @nodes.nil?
-        @node = []
+        @nodes = []
       else
         @nodes.clear
       end
