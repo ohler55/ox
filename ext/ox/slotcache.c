@@ -18,12 +18,10 @@
 #include <ruby/thread_native.h>
 #endif
 
-#include "ruby/version.h"
-
-// Ruby 4.1 ignores rb_gc_register_mark_object() in a Ractor that did not make
-// the class, so from 4.1 on the cache marks the values it has held instead.
-// TruffleRuby keeps only registered classes.
-#if 40100 <= RUBY_API_VERSION_CODE && !defined(TRUFFLERUBY)
+// rb_gc_register_mark_object() is not safe in Ractors (from Ruby 3.1 it reads
+// the heap before the VM lock, and 4.1 ignores another Ractor's class), so the
+// cache marks what it has held. TruffleRuby keeps only registered classes.
+#ifndef TRUFFLERUBY
 #define SLOT_CACHE_MARKS 1
 #else
 #define SLOT_CACHE_MARKS 0

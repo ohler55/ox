@@ -31,12 +31,17 @@ class ObjLoadClassCacheTest < ::Test::Unit::TestCase
   end
 
   def test_class_survives_compaction
-    omit('needs GC.verify_compaction_references with expand_heap') unless RUBY_ENGINE == 'ruby' && RUBY_VERSION >= '3.2'
+    omit('needs GC.verify_compaction_references') unless RUBY_ENGINE == 'ruby'
     names = define_classes('ObjLoadCacheCompact', 3)
     names.each do |n|
       2.times { load_object(n) }
       begin
-        GC.verify_compaction_references(expand_heap: true, toward: :empty)
+        # Ruby 3.2 renamed double_heap to expand_heap.
+        if Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.2')
+          GC.verify_compaction_references(expand_heap: true, toward: :empty)
+        else
+          GC.verify_compaction_references(double_heap: true, toward: :empty)
+        end
       rescue NotImplementedError
         omit('GC compaction is not supported here')
       end
