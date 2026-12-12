@@ -380,9 +380,9 @@ static void cache_set(Slot s) {
 // calc_hash() folds case, so the capital and the small form of a name share a
 // bucket and a hash, and the case insensitive compare answered with whichever
 // of the two ox_entity_init() left at the front of the chain. The table is the
-// HTML 5 list, which holds the two forms as separate references, so take an
-// exact match where there is one. The folded compare stays as a fallback, so a
-// spelling that only ever matched that way resolves as before.
+// HTML 4 list plus apos. It holds the two forms as separate references, so
+// take an exact match where there is one. The folded compare stays as a
+// fallback, so a spelling that only ever matched that way resolves as before.
 static Slot cache_get(const char *key) {
     int64_t h      = calc_hash(key);
     Slot   *bucket = get_bucketp(h);

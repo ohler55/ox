@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 # Regression test: a named character reference was looked up with its case
-# folded away, so every capitalized name in the HTML 5 table decoded to the
+# folded away, so every capitalized name in the entity table decoded to the
 # character of its small twin.
 #
 #   Ox.load('<a>&Auml;</a>')   => "\u00E4" instead of "\u00C4"
@@ -23,7 +23,7 @@ require 'test/unit'
 require 'ox'
 
 class EntityCaseTest < ::Test::Unit::TestCase
-  # Names the HTML 5 table holds in both forms, each with the character it names.
+  # Names the entity table holds in both forms, each with the character it names.
   PAIRS = {
     'Auml' => "\u00C4", 'auml' => "\u00E4",
     'Eacute' => "\u00C9", 'eacute' => "\u00E9",
@@ -92,6 +92,15 @@ class EntityCaseTest < ::Test::Unit::TestCase
     ['nbsp', 'NBSP', 'Nbsp', 'nBsP'].each do |name|
       doc = Ox.load(%(<a>&#{name};</a>), mode: :generic)
       assert_equal("\u00A0", doc.nodes[0], name)
+    end
+  end
+
+  # A spelling that matches both names of a pair only after case folding
+  # resolves to the all-lowercase name, as it did before.
+  def test_paired_name_other_spelling_keeps_old_answer
+    { 'AUML' => "\u00E4", 'Thorn' => "\u00FE", 'DARR' => "\u2193" }.each do |name, char|
+      doc = Ox.load(%(<a>&#{name};</a>), mode: :generic)
+      assert_equal(char, doc.nodes[0], name)
     end
   end
 end
