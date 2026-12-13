@@ -1549,6 +1549,23 @@ class Func < Test::Unit::TestCase
     assert_equal('Spam', doc.Family.Pete.Kid(1).text)
   end
 
+  def test_easy_replace_text_empty_element
+    el = Ox.parse('<a/>')
+    el.replace_text('hello')
+    assert_equal('hello', el.text)
+    assert_equal(['hello'], el.nodes)
+    assert_equal(false, el.instance_variable_defined?(:@node))
+  end
+
+  def test_easy_replace_text_nil_nodes
+    el = Ox::Element.new('a')
+    el.instance_variable_set(:@nodes, nil)
+    el.replace_text('hello')
+    assert_equal('hello', el.text)
+    assert_equal(['hello'], el.nodes)
+    assert_equal(false, el.instance_variable_defined?(:@node))
+  end
+
   def test_easy_element_index
     Ox.default_options = $ox_object_options
     doc = Ox.parse(easy_xml)
