@@ -21,7 +21,11 @@
 
 #include "intern.h"
 #include "ruby.h"
+#include "ruby/version.h"
 #include "sax.h"
+#if RUBY_API_VERSION_CODE >= 30000
+#include "ruby/ractor.h"
+#endif
 #include "special.h"
 
 #ifdef HAVE_PTHREAD_MUTEX_INIT
@@ -116,6 +120,10 @@ VALUE ox_stringio_class;
 VALUE ox_struct_class;
 VALUE ox_syntax_error_class;
 VALUE ox_time_class;
+#ifdef OX_PROBE_STRUCT_NAMES
+VALUE ox_data_class         = Qnil;
+VALUE ox_ractor_error_class = Qnil;
+#endif
 
 SlotCache ox_class_cache = 0;
 
@@ -1720,6 +1728,18 @@ void Init_ox(void) {
     ox_arg_error_class    = rb_const_get_at(Ox, rb_intern("ArgError"));
     ox_struct_class       = rb_const_get(rb_cObject, rb_intern("Struct"));
     ox_stringio_class     = rb_const_get(rb_cObject, rb_intern("StringIO"));
+#ifdef OX_PROBE_STRUCT_NAMES
+#if RUBY_API_VERSION_CODE >= 30200
+    ox_data_class = rb_const_get_at(rb_cObject, rb_intern("Data"));
+    if (!RB_TYPE_P(ox_data_class, T_CLASS)) {
+        ox_data_class = Qnil;
+    }
+#endif
+#if RUBY_API_VERSION_CODE >= 30000
+    // rb_cRactor and not the constant, which an application can reassign.
+    ox_ractor_error_class = rb_const_get_at(rb_cRactor, rb_intern("Error"));
+#endif
+#endif
 
     abort_sym = ID2SYM(rb_intern("abort"));
     rb_gc_register_address(&abort_sym);
@@ -1859,6 +1879,10 @@ void Init_ox(void) {
     rb_gc_register_address(&ox_standalone_sym);
     rb_gc_register_address(&ox_stringio_class);
     rb_gc_register_address(&ox_struct_class);
+#ifdef OX_PROBE_STRUCT_NAMES
+    rb_gc_register_address(&ox_data_class);
+    rb_gc_register_address(&ox_ractor_error_class);
+#endif
     rb_gc_register_address(&ox_syntax_error_class);
     rb_gc_register_address(&ox_time_class);
     rb_gc_register_address(&ox_version_sym);
