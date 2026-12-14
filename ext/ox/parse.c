@@ -605,10 +605,7 @@ static char *read_element(PInfo pi, int depth) {
     }
     /* read attribute names until the close (/ or >) is reached */
     while (!done) {
-        if ('\0' == c) {
-            if (pi->end <= pi->s) {
-                break;
-            }
+        if ('\0' == c && pi->s < pi->end) {
             next_non_white(pi);
             c = *pi->s;
         }
