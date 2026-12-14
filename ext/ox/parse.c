@@ -164,12 +164,13 @@ typedef struct _parseCtx {
 } *ParseCtx;
 
 static VALUE ox_parse_body(VALUE ctxv) {
-    ParseCtx ctx         = (ParseCtx)ctxv;
-    PInfo    pi          = ctx->pi;
-    char   **endp        = ctx->endp;
-    Err      err         = ctx->err;
-    int      block_given = ctx->block_given;
-    int      body_read   = 0;
+    ParseCtx       ctx         = (ParseCtx)ctxv;
+    PInfo          pi          = ctx->pi;
+    char         **endp        = ctx->endp;
+    Err            err         = ctx->err;
+    int            block_given = ctx->block_given;
+    int            body_read   = 0;
+    volatile VALUE yielded     = Qnil;
 
     while (1) {
         next_non_white(pi);  // skip white space
@@ -228,10 +229,20 @@ static VALUE ox_parse_body(VALUE ctxv) {
                 pi->pcb->finish(pi);
             }
             rb_yield(pi->obj);
+            // The entity went to the block on its own, so the next top level
+            // node must not pick it up as the start of a document. Modes that
+            // keep building on one object leave it on the stack.
+            if (helper_stack_empty(&pi->helpers)) {
+                yielded = pi->obj;
+                pi->obj = Qnil;
+            }
         }
     }
     if (NULL != pi->pcb->finish) {
         pi->pcb->finish(pi);
+    }
+    if (Qnil == pi->obj) {
+        pi->obj = yielded;
     }
     return pi->obj;
 }

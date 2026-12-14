@@ -78,6 +78,14 @@ static void create_doc(PInfo pi) {
     nodes = rb_ary_new();
     rb_ivar_set(doc, ox_attributes_id, rb_hash_new());
     rb_ivar_set(doc, ox_nodes_id, nodes);
+    // A comment, DOCTYPE or instruction after the root element arrives with
+    // the stack empty and lands here. Nothing but pi->obj holds the root by
+    // then, so without this the document that came back held only what
+    // followed the root. A prolog leaves its document on the stack and has
+    // always collected both.
+    if (Qnil != pi->obj && Qundef != pi->obj) {
+        rb_ary_push(nodes, pi->obj);
+    }
     helper_stack_push(&pi->helpers, 0, nodes, NoCode);
     pi->obj = doc;
 }
@@ -88,7 +96,10 @@ static void create_prolog_doc(PInfo pi, const char *target, Attr attrs) {
     volatile VALUE nodes;
     volatile VALUE sym;
 
-    if (!helper_stack_empty(&pi->helpers)) { /* top level object */
+    // The stack is empty again once the root element closes, so a prolog
+    // after it passed this and replaced the document with one holding
+    // nothing. pi->obj is what the parse has built so far.
+    if (!helper_stack_empty(&pi->helpers) || (Qnil != pi->obj && Qundef != pi->obj)) { /* top level object */
         ox_err_set(&pi->err, ox_syntax_error_class, "Prolog must be the first element in an XML document.\n");
         return;
     }
