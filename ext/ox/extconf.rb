@@ -46,6 +46,8 @@ have_func('rb_ext_ractor_safe', 'ruby.h')
 have_func('pthread_mutex_init')
 have_func('rb_enc_interned_str')
 have_func('rb_io_closed_p', 'ruby/io.h')
+have_func('rb_check_id_cstr', 'ruby/encoding.h')
+have_func('rb_autoload_p', 'ruby.h')
 have_func('index')
 
 have_header('ruby/st.h')

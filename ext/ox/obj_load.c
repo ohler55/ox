@@ -96,28 +96,124 @@ inline static VALUE classname2obj(const char *name, PInfo pi, VALUE base_class) 
     }
 }
 
-inline static VALUE structname2obj(const char *name) {
-    VALUE       ost;
-    const char *s = name;
+#ifdef OX_PROBE_STRUCT_NAMES
+// rb_autoload_p() also reports an autoload of an ancestor, such as the one
+// Zeitwerk puts on Object, so ask about mod itself before giving up.
+static bool pending_autoload_p(VALUE mod, ID id) {
+    VALUE m;
 
-    for (; 1; s++) {
-        if ('\0' == *s) {
-            s = name;
-            break;
-        } else if (':' == *s) {
-            // Step over the "::" separator, but only over a second ':' that is
-            // actually there. A name ending in a single ':' (the attacker
-            // controlled `c` attribute in object mode) otherwise skipped past
-            // the terminating '\0' and rb_intern() read on into the rest of the
-            // document. classname2class() already guards this the same way.
-            s++;
-            if (':' == *s) {
-                s++;
-            }
+    if (NIL_P(rb_autoload_p(mod, id))) {
+        return false;
+    }
+    m = rb_funcall(rb_cModule, rb_intern("instance_method"), 1, ID2SYM(rb_intern("autoload?")));
+
+    return RTEST(rb_funcall(m, rb_intern("bind_call"), 3, mod, ID2SYM(id), Qfalse));
+}
+
+// Struct, Range and Data subclasses load as structs. Checking first keeps
+// rb_struct_s_members() from raising for an ordinary class. Ox.dump writes a
+// Range itself as <r>, never as <u>.
+static bool struct_class_p(VALUE clas) {
+    return (ox_struct_class != clas && Qtrue == rb_class_inherited_p(clas, ox_struct_class)) ||
+           (rb_cRange != clas && Qtrue == rb_class_inherited_p(clas, rb_cRange)) ||
+           (Qnil != ox_data_class && ox_data_class != clas && Qtrue == rb_class_inherited_p(clas, ox_data_class));
+}
+
+// Only a name that dump would write should override the old Struct lookup.
+// Probing a prefix must not load a file or call const_missing.
+static VALUE dumped_struct_class(VALUE arg) {
+    const char *name = (const char *)arg;
+    const char *part = name;
+    VALUE       mod  = rb_cObject;
+
+    for (;;) {
+        size_t len = strcspn(part, ":");
+        ID     id  = rb_check_id_cstr(part, len, rb_utf8_encoding());
+
+        if (0 == id || !rb_const_defined_at(mod, id) || pending_autoload_p(mod, id)) {
+            return Qnil;
+        }
+        mod = rb_const_get_at(mod, id);
+        part += len;
+        if ('\0' == *part) {
             break;
         }
+        if (':' != part[1] || (!RB_TYPE_P(mod, T_CLASS) && !RB_TYPE_P(mod, T_MODULE))) {
+            return Qnil;
+        }
+        part += 2;
     }
-    ost = rb_const_get(ox_struct_class, rb_intern(s));
+    if (!RB_TYPE_P(mod, T_CLASS) || !struct_class_p(mod) || 0 != strcmp(name, rb_class2name(mod))) {
+        return Qnil;
+    }
+    rb_struct_s_members(mod);
+    return mod;
+}
+
+static VALUE struct_lookup_failed(VALUE arg, VALUE error) {
+    return Qnil;
+}
+
+// A name may not be valid UTF-8, a Ractor can reject a constant, and
+// Class.new(Struct) has no members. Only those are rescued, so an exception
+// from another thread still gets through.
+static VALUE probe_dumped_struct(const char *name) {
+    if (Qnil == ox_ractor_error_class) {
+        return rb_rescue2(dumped_struct_class,
+                          (VALUE)name,
+                          struct_lookup_failed,
+                          Qnil,
+                          rb_eEncodingError,
+                          rb_eTypeError,
+                          (VALUE)0);
+    }
+    return rb_rescue2(dumped_struct_class,
+                      (VALUE)name,
+                      struct_lookup_failed,
+                      Qnil,
+                      rb_eEncodingError,
+                      rb_eTypeError,
+                      ox_ractor_error_class,
+                      (VALUE)0);
+}
+
+// Struct inherits top-level constants unless it shadows them, so a bare name
+// only needs a probe then. Struct.new("Name") dumps as Struct::Name.
+static bool struct_name_probe_p(const char *name, ID id) {
+    const char *s = strchr(name, ':');
+
+    if (NULL == s) {
+        return rb_const_defined_at(ox_struct_class, id);
+    }
+    if (':' != s[1]) {
+        return false;
+    }
+    return 0 != strncmp(name, "Struct::", 8) || NULL != strchr(s + 2, ':');
+}
+#endif
+
+inline static VALUE structname2obj(const char *name) {
+    const char *s = strchr(name, ':');
+    VALUE       ost;
+    ID          id = 0;
+
+    if (NULL == s) {
+        id = rb_intern(name);
+    } else {
+        s++;
+        if (':' == *s) {
+            s++;
+        }
+    }
+#ifdef OX_PROBE_STRUCT_NAMES
+    if (struct_name_probe_p(name, id)) {
+        ost = probe_dumped_struct(name);
+        if (!NIL_P(ost)) {
+            return rb_struct_alloc_noinit(ost);
+        }
+    }
+#endif
+    ost = rb_const_get(ox_struct_class, NULL == s ? id : rb_intern(s));
     // rb_struct_alloc_noinit() takes ost for a struct class unchecked, so other
     // values crash and Ruby 4.1 aborts on a class that is not a struct. Raise
     // TypeError for both, as <o> does for a value that is not a class.

@@ -235,6 +235,11 @@ extern VALUE ox_date_class;
 extern VALUE ox_stringio_class;
 extern VALUE ox_struct_class;
 extern VALUE ox_time_class;
+#if defined(HAVE_RB_CHECK_ID_CSTR) && defined(HAVE_RB_AUTOLOAD_P)
+#define OX_PROBE_STRUCT_NAMES 1
+extern VALUE ox_data_class;
+extern VALUE ox_ractor_error_class;
+#endif
 
 extern VALUE ox_document_clas;
 extern VALUE ox_element_clas;
