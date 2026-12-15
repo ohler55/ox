@@ -53,7 +53,7 @@ static char read_comment(SaxDrive dr);
 static char read_element_start(SaxDrive dr);
 static char read_element_end(SaxDrive dr);
 static char read_text(SaxDrive dr);
-static char read_jump(SaxDrive dr, const char *pat);
+static char read_jump(SaxDrive dr, Hint h);
 static char read_attrs(SaxDrive dr, char c, char termc, char term2, int is_xml, int eq_req, Hint h);
 static char read_name_token(SaxDrive dr);
 static char read_quoted_value(SaxDrive dr, bool inst);
@@ -1088,7 +1088,7 @@ static char read_element_start(SaxDrive dr) {
             ox_sax_drive_error(dr, WRONG_CHAR "element not closed");
             return c;
         }
-        read_jump(dr, h->name);
+        read_jump(dr, h);
         return '<';
     } else {
         stack_push(&dr->stack, ename, nlen, name, h);
@@ -1318,7 +1318,7 @@ static int read_jump_term(Buf buf, const char *pat) {
     return match;
 }
 
-static char read_jump(SaxDrive dr, const char *pat) {
+static char read_jump(SaxDrive dr, Hint h) {
     VALUE args[1];
     char  c;
     long  pos    = (long)(dr->buf.pos);
@@ -1331,7 +1331,7 @@ static char read_jump(SaxDrive dr, const char *pat) {
         c = buf_get(&dr->buf);
         switch (c) {
         case '<':
-            if (read_jump_term(&dr->buf, pat)) {
+            if (read_jump_term(&dr->buf, h->name)) {
                 goto END_OF_BUF;
                 break;
             }
@@ -1352,6 +1352,11 @@ END_OF_BUF:
     }
     // TBD check parent overlay
     if (dr->has_text && !dr->blocked) {
+        // Escapable raw text still expands a character reference; raw text
+        // does not, so a '&' in a script or a style goes out as it was read.
+        if (EscapableTextContent == h->jump && dr->options.convert_special) {
+            ox_sax_collapse_special(dr, dr->buf.str, pos, line, col);
+        }
         args[0] = rb_str_new2(dr->buf.str);
         if (0 != dr->encoding) {
             rb_enc_associate(args[0], dr->encoding);
