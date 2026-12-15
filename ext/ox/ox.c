@@ -1623,10 +1623,66 @@ static VALUE cache8_test(VALUE self) {
 }
 #endif
 
+#ifndef TRUFFLERUBY
+static st_table *encoding_names;
+static ID        name_list_id;
+
+static VALUE encoding_name_list(void) {
+    VALUE names = rb_funcall(rb_cEncoding, name_list_id, 0);
+
+    Check_Type(names, T_ARRAY);
+    return names;
+}
+
+// Resolve registered names at parse time so encodings can load on demand
+// and aliases such as "external" follow changes to Ruby's defaults.
+static void init_encoding_names(void) {
+    name_list_id = rb_intern("name_list");
+    VALUE names  = encoding_name_list();
+
+    encoding_names = st_init_strcasetable_with_size(RARRAY_LEN(names));
+    for (long i = 0; i < RARRAY_LEN(names); i++) {
+        VALUE       str  = rb_ary_entry(names, i);
+        const char *name = StringValueCStr(str);
+
+        st_insert(encoding_names, (st_data_t)ox_strndup(name, RSTRING_LEN(str)), 1);
+        RB_GC_GUARD(str);
+    }
+}
+
+rb_encoding *ox_xml_encoding(const char *name) {
+    if (st_lookup(encoding_names, (st_data_t)name, NULL)) {
+        return rb_enc_find(name);
+    }
+    // An extension can register names after Ox loads. Passing an unregistered
+    // name to rb_enc_find would search the entire load path for a library.
+    VALUE names = encoding_name_list();
+    bool  found = false;
+
+    for (long i = 0; i < RARRAY_LEN(names); i++) {
+        VALUE str = rb_ary_entry(names, i);
+
+        if (0 == st_strcasecmp(name, StringValueCStr(str))) {
+            found = true;
+            break;
+        }
+    }
+    // Object mode disables GC. Release the backing store of each temporary
+    // array, but leave an overridden name_list's result alone.
+    if (rb_method_basic_definition_p(CLASS_OF(rb_cEncoding), name_list_id) && !OBJ_FROZEN(names)) {
+        rb_ary_resize(names, 0);
+    }
+    return found ? rb_enc_find(name) : rb_ascii8bit_encoding();
+}
+#endif
+
 void Init_ox(void) {
     // Defining a constant below can run Ruby code that already parses, such as
     // a const_added hook.
     ox_entity_init();
+#ifndef TRUFFLERUBY
+    init_encoding_names();
+#endif
     HTML_HINTS_LOCK_INIT();
 #if HAVE_RB_EXT_RACTOR_SAFE
     rb_ext_ractor_safe(true);

@@ -1420,7 +1420,7 @@ static char read_attrs(SaxDrive dr, char c, char termc, char term2, int is_xml, 
             attr_value = dr->buf.str;
 
             if (is_encoding) {
-                dr->encoding = rb_enc_find(dr->buf.str);
+                dr->encoding = ox_xml_encoding(dr->buf.str);
                 is_encoding  = 0;
             }
         }

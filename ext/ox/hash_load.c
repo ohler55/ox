@@ -273,7 +273,7 @@ static void finish(PInfo pi) {
 static void set_encoding_from_instruct(PInfo pi, Attr attrs) {
     for (; 0 != attrs->name; attrs++) {
         if (0 == strcmp("encoding", attrs->name)) {
-            pi->options->rb_enc = rb_enc_find(attrs->value);
+            pi->options->rb_enc = ox_xml_encoding(attrs->value);
         }
     }
 }
