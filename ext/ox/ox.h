@@ -222,6 +222,12 @@ extern ID ox_value_id;
 
 extern rb_encoding *ox_utf8_encoding;
 
+#ifdef TRUFFLERUBY
+#define ox_xml_encoding rb_enc_find
+#else
+extern rb_encoding *ox_xml_encoding(const char *name);
+#endif
+
 extern VALUE ox_empty_string;
 extern VALUE ox_encoding_sym;
 extern VALUE ox_indent_sym;

@@ -123,7 +123,7 @@ static void create_prolog_doc(PInfo pi, const char *target, Attr attrs) {
             rb_hash_aset(ah, rstr, rb_str_new2(attrs->value));
         }
         if (0 == strcmp("encoding", attrs->name)) {
-            pi->options->rb_enc = rb_enc_find(attrs->value);
+            pi->options->rb_enc = ox_xml_encoding(attrs->value);
         }
     }
     nodes = rb_ary_new();
