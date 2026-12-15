@@ -17,11 +17,21 @@ typedef enum {
     NestOverlay     = 'n',  // nest flag is ignored
 } Overlay;
 
+// What an element holds, from the HTML parsing specification. Raw text and
+// escapable raw text are both read straight through to the element's own end
+// tag, since nothing inside one starts markup. The difference is the character
+// reference: it is expanded in escapable raw text and left alone in raw text.
+typedef enum {
+    MarkupContent        = 0,
+    RawTextContent       = 'r',  // script, style
+    EscapableTextContent = 'e',  // textarea, title
+} ContentModel;
+
 typedef struct _hint {
     const char  *name;
     char         empty;    // must be closed or close auto it, not error
     char         nest;     // nesting allowed
-    char         jump;     // jump to end <script> ... </script>
+    char         jump;     // ContentModel, read to the end tag for anything but MarkupContent
     char         overlay;  // Overlay
     const char **parents;
 } *Hint;
