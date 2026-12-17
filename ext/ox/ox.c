@@ -63,6 +63,7 @@ ID ox_bigdecimal_id;
 ID ox_call_id;
 ID ox_cdata_id;
 ID ox_comment_id;
+ID ox_const_missing_id;
 ID ox_den_id;
 ID ox_doctype_id;
 ID ox_end_element_id;
@@ -1729,6 +1730,7 @@ void Init_ox(void) {
     ox_call_id              = rb_intern("call");
     ox_cdata_id             = rb_intern("cdata");
     ox_comment_id           = rb_intern("comment");
+    ox_const_missing_id     = rb_intern("const_missing");
     ox_den_id               = rb_intern("@den");
     ox_doctype_id           = rb_intern("doctype");
     ox_end_element_id       = rb_intern("end_element");
