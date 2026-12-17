@@ -58,20 +58,44 @@ ParseCallbacks ox_obj_callbacks = &_ox_obj_callbacks;
 
 extern ParseCallbacks ox_gen_callbacks;
 
+// rb_intern() would keep each unknown class name in a document as an ID for
+// good. A name without an ID is not a constant, so it goes to const_missing as
+// a Symbol the GC can collect, as in Module#const_get.
+#ifdef HAVE_RB_CHECK_ID_CSTR
+// ASCII-8BIT finds the same ID as rb_intern() for an ASCII name. US-ASCII
+// would raise for other bytes, and no class named in Ruby source has the
+// US-ASCII ID rb_intern() gives them.
+static ID existing_id(const char *name) {
+    return rb_check_id_cstr(name, (long)strlen(name), rb_ascii8bit_encoding());
+}
+#else
+#define existing_id(name) rb_intern(name)
+#endif
+
+static VALUE const_missing(VALUE mod, const char *name) {
+    VALUE str = rb_str_new_cstr(name);
+    VALUE sym = rb_str_intern(str);
+
+    // rb_str_intern() can wait for the VM lock while another Ractor runs a GC,
+    // which finds str only on the stack. Ruby 3.2 crashed without this.
+    RB_GC_GUARD(str);
+    return rb_funcall(mod, ox_const_missing_id, 1, sym);
+}
+
 inline static VALUE resolve_classname(VALUE mod, const char *class_name, Effort effort, VALUE base_class) {
     VALUE clas;
-    ID    ci = rb_intern(class_name);
+    ID    ci = existing_id(class_name);
 
     switch (effort) {
     case TolerantEffort:
-        if (rb_const_defined_at(mod, ci)) {
+        if (0 != ci && rb_const_defined_at(mod, ci)) {
             clas = rb_const_get_at(mod, ci);
         } else {
             clas = Qundef;
         }
         break;
     case AutoEffort:
-        if (rb_const_defined_at(mod, ci)) {
+        if (0 != ci && rb_const_defined_at(mod, ci)) {
             clas = rb_const_get_at(mod, ci);
         } else {
             clas = rb_define_class_under(mod, class_name, base_class);
@@ -80,7 +104,7 @@ inline static VALUE resolve_classname(VALUE mod, const char *class_name, Effort 
     case StrictEffort:
     default:
         // raise an error if name is not defined
-        clas = rb_const_get_at(mod, ci);
+        clas = 0 == ci ? const_missing(mod, class_name) : rb_const_get_at(mod, ci);
         break;
     }
     return clas;
@@ -183,7 +207,7 @@ static bool struct_name_probe_p(const char *name, ID id) {
     const char *s = strchr(name, ':');
 
     if (NULL == s) {
-        return rb_const_defined_at(ox_struct_class, id);
+        return 0 != id && rb_const_defined_at(ox_struct_class, id);
     }
     if (':' != s[1]) {
         return false;
@@ -198,7 +222,7 @@ inline static VALUE structname2obj(const char *name) {
     ID          id = 0;
 
     if (NULL == s) {
-        id = rb_intern(name);
+        id = existing_id(name);
     } else {
         s++;
         if (':' == *s) {
@@ -213,7 +237,10 @@ inline static VALUE structname2obj(const char *name) {
         }
     }
 #endif
-    ost = rb_const_get(ox_struct_class, NULL == s ? id : rb_intern(s));
+    if (NULL != s) {
+        id = existing_id(s);
+    }
+    ost = 0 == id ? const_missing(ox_struct_class, NULL == s ? name : s) : rb_const_get(ox_struct_class, id);
     // rb_struct_alloc_noinit() takes ost for a struct class unchecked, so other
     // values crash and Ruby 4.1 aborts on a class that is not a struct. Raise
     // TypeError for both, as <o> does for a value that is not a class.

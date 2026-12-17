@@ -188,6 +188,7 @@ extern ID ox_bigdecimal_id;
 extern ID ox_call_id;
 extern ID ox_cdata_id;
 extern ID ox_comment_id;
+extern ID ox_const_missing_id;
 extern ID ox_den_id;
 extern ID ox_doctype_id;
 extern ID ox_end_element_id;
