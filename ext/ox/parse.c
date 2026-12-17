@@ -216,6 +216,18 @@ static VALUE ox_parse_body(VALUE ctxv) {
             break;
         case '\0': set_error(err, "invalid format, document not terminated", pi->str, pi->s); return Qnil;
         default:
+            // A second root element reaches add_element() with the helper
+            // stack empty, which is the branch that writes pi->obj, so the root
+            // already parsed went out with it and only the last one came back.
+            // An empty stack is exactly that case: a prolog, comment or DOCTYPE
+            // leaves its document on the stack for the rest of the parse and
+            // hash mode leaves its top there, and both of those collect every
+            // top level entity instead of replacing the one before. So does the
+            // block form below, which hands each one over on its own.
+            if (body_read && !block_given && helper_stack_empty(&pi->helpers)) {
+                set_error(err, "invalid format, multiple top level elements", pi->str, pi->s);
+                return Qnil;
+            }
             read_element(pi, 0);
             body_read = 1;
             break;
