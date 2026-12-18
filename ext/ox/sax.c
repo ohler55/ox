@@ -589,6 +589,56 @@ static void unterm_spans_rewritten(SaxDrive dr, const char *from, const char *to
     }
 }
 
+// The next character for needs_content(), or '\0' once end is reached.
+static char ahead_get(Buf buf, int64_t end) {
+    return buf_offset(buf) < end ? buf_get(buf) : '\0';
+}
+
+static char ahead_non_white(Buf buf, char c, int64_t end) {
+    while (is_white(c)) {
+        c = ahead_get(buf, end);
+    }
+    return c;
+}
+
+// Reads ahead as read_attrs() does, to see if it will set dr->err, which takes a
+// name without a '='. Also true if the content is too long, for read_content()
+// to report, or if a read came up empty, as read_attrs() may get more.
+static bool needs_content(SaxDrive dr, char c, int64_t max) {
+    Buf     buf = &dr->buf;
+    int64_t end = buf_offset(buf) + max;
+
+    while ('?' != (c = ahead_non_white(buf, c, end))) {
+        // strchr() also finds the '\0'.
+        while (NULL == strchr(" \t\f\n\r?=/><", c)) {
+            c = ahead_get(buf, end);
+        }
+        if ('=' != ahead_non_white(buf, c, end)) {
+            return true;
+        }
+        c = ahead_non_white(buf, ahead_get(buf, end), end);
+        if ('"' == c || '\'' == c) {
+            char term = c;
+
+            while (term != (c = ahead_get(buf, end)) && '\0' != c) {
+            }
+            if ('\0' != c) {
+                c = ahead_get(buf, end);
+            }
+        } else if ('\0' != c) {
+            while (NULL == strchr(" \t\n\r>?", c = ahead_get(buf, end))) {
+            }
+            if ('>' == c) {
+                return end <= buf_offset(buf);
+            }
+        }
+        if ('\0' == c) {
+            return true;
+        }
+    }
+    return '\0' == ahead_get(buf, end);
+}
+
 /* Entered after the "<?" sequence. Ready to read the rest.
  */
 static char read_instruction(SaxDrive dr) {
@@ -612,7 +662,16 @@ static char read_instruction(SaxDrive dr) {
     pos  = dr->buf.pos;
     line = dr->buf.line;
     col  = dr->buf.col;
-    read_content(dr, content, sizeof(content) - 1);
+    // The content is used only if read_attrs() sets dr->err, which it never does
+    // without white space after the target.
+    *content = '\0';
+    if ('?' == c) {
+        // Take an empty read here, or it looks like the end of the input below.
+        buf_get(&dr->buf);
+    } else if (is_white(c) && needs_content(dr, c, sizeof(content) - 1)) {
+        buf_reset(&dr->buf);
+        read_content(dr, content, sizeof(content) - 1);
+    }
     // read_attrs() can slide the buffer contents toward head to make room, and
     // pro moves with them, so keep the position relative to pro.
     coff = dr->buf.tail - dr->buf.pro;
