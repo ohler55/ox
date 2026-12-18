@@ -534,29 +534,25 @@ DONE:
 
 static void read_content(SaxDrive dr, char *content, size_t len) {
     char  c;
-    char *end = content + len;
+    char  prev = '\0';
+    char *end  = content + len;
 
     while ('\0' != (c = buf_get(&dr->buf))) {
+        if ('>' == c && '?' == prev) {
+            content--;
+            break;
+        }
         if (end <= content) {
-            *content = '\0';
             ox_sax_drive_error(dr, "processing instruction content too large");
-            return;
+            break;
         }
-        if ('?' == c) {
-            if ('\0' == (c = buf_get(&dr->buf))) {
-                ox_sax_drive_error(dr, NO_TERM "document not terminated");
-            }
-            if ('>' == c) {
-                *content = '\0';
-                return;
-            } else {
-                *content++ = c;
-            }
-        } else {
-            *content++ = c;
-        }
+        *content++ = c;
+        prev       = c;
     }
     *content = '\0';
+    if ('\0' == c && '?' == prev) {
+        ox_sax_drive_error(dr, NO_TERM "document not terminated");
+    }
 }
 
 // Records that no terminator follows start up to where the scan stopped, at
