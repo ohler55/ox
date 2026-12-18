@@ -462,16 +462,14 @@ CLEANUP:
 // "-->" or "?>". Quotes and brackets mean nothing in them, so they must not start
 // a delimited scan.
 static void skip_doctype_past(PInfo pi, const char *term) {
-    size_t len = strlen(term);
+    char *end = strstr(pi->s, term);
 
-    while (*term != *pi->s || 0 != strncmp(term, pi->s, len)) {
-        if ('\0' == *pi->s) {
-            set_error(&pi->err, "invalid format, doctype not terminated", pi->str, pi->s);
-            return;
-        }
-        pi->s++;
+    if (NULL == end) {
+        pi->s += strlen(pi->s);
+        set_error(&pi->err, "invalid format, doctype not terminated", pi->str, pi->s);
+        return;
     }
-    pi->s += len;
+    pi->s = end + strlen(term);
 }
 
 // Nested '[' and '<' in a DOCTYPE recurse; cap the depth so a small Fiber
