@@ -44,6 +44,7 @@ class DoctypeCommentTest < ::Test::Unit::TestCase
     ['quote', %q{<!-- say "hi -->}],
     ['bracket', %q{<!-- ] -->}],
     ['angle bracket', %q{<!-- < -->}],
+    ['arrow', %q{<!-- a -> it's -->}],
   ].each do |name, comment|
     xml = %Q{<!DOCTYPE x [ #{comment} <!ELEMENT x ANY> ]><x/>}
 
