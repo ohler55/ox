@@ -4,6 +4,8 @@
 #include "cache.h"
 
 #include <stdlib.h>
+
+#include "ruby/version.h"
 #if HAVE_PTHREAD_MUTEX_INIT
 #include <pthread.h>
 #else
@@ -17,6 +19,8 @@
 #define REHASH_LIMIT 4
 #define MIN_SHIFT 8
 #define REUSE_MAX 8192
+#define WALK_MAX 64
+#define WALK_KEEP 256
 
 #if HAVE_PTHREAD_MUTEX_INIT
 #define CACHE_LOCK_INIT(c) pthread_mutex_init(&((c)->mutex), NULL)
@@ -85,6 +89,7 @@ typedef struct _cache {
 #endif
     uint8_t xrate;
     bool    mark;
+    bool    sees_gc;
 } *Cache;
 
 const rb_data_type_t ox_cache_type = {
@@ -288,7 +293,27 @@ static VALUE ox_locking_intern(Cache c, const char *key, size_t len, const char 
     return rkey;
 }
 
+// Whether rb_during_gc() can be trusted. With MMTk it is always false before
+// Ruby 4.1. TruffleRuby only records what is marked, so it needs no walk.
+static bool sees_gc(void) {
+#ifdef TRUFFLERUBY
+    return false;
+#else
+    ID    config = rb_intern("config");
+    VALUE name;
+
+    // Ruby 3.4 added both GC.config and the choice of a GC.
+    if (!rb_respond_to(rb_mGC, config)) {
+        return true;
+    }
+    name = rb_hash_aref(rb_funcall(rb_mGC, config, 0), ID2SYM(rb_intern("implementation")));
+
+    return RB_TYPE_P(name, T_STRING) && 0 == strcmp("default", StringValueCStr(name));
+#endif
+}
+
 Cache ox_cache_create(size_t size, VALUE (*form)(const char *str, size_t len), bool mark, bool locking) {
+    bool  gc    = sees_gc();
     Cache c     = calloc(1, sizeof(struct _cache));
     int   shift = 0;
 
@@ -307,9 +332,10 @@ Cache ox_cache_create(size_t size, VALUE (*form)(const char *str, size_t len), b
         rb_memerror();
     }
     CACHE_LOCK_INIT(c);
-    c->form  = form;
-    c->xrate = 1;  // low
-    c->mark  = mark;
+    c->form    = form;
+    c->xrate   = 1;  // low
+    c->mark    = mark;
+    c->sees_gc = gc;
     if (locking) {
         c->intern = ox_locking_intern;
     } else {
@@ -340,10 +366,72 @@ void ox_cache_free(void *ptr) {
     free(c);
 }
 
+// Copies the next values, up to WALK_MAX, and returns how many. Between two
+// calls a GC or a rehash can move the names of a bucket, so a bucket is split
+// only when it alone is longer than WALK_MAX.
+static size_t walk_next(Cache c, uint64_t *ip, size_t *posp, VALUE *vals) {
+    size_t cnt = 0;
+
+    CACHE_LOCK(c);
+    for (; *ip < c->size; (*ip)++, *posp = 0) {
+        Slot   s;
+        size_t len = 0;
+        size_t pos = 0;
+
+        for (s = c->slots[*ip]; NULL != s; s = s->next) {
+            len++;
+        }
+        if (0 < cnt && WALK_MAX < cnt + len) {
+            break;
+        }
+        for (s = c->slots[*ip]; NULL != s && cnt < WALK_MAX; s = s->next, pos++) {
+            if (*posp <= pos) {
+#if RUBY_API_VERSION_CODE < 30000
+                // Ruby 2.7 gathers the result where a GC does not see it, so
+                // keep the names. A walk of 40,000 starts about 60 GCs at most.
+                if (s->use_cnt < WALK_KEEP) {
+                    s->use_cnt = WALK_KEEP;
+                }
+#endif
+                vals[cnt++] = s->val;
+            }
+        }
+        if (NULL != s) {
+            *posp = pos;
+            break;
+        }
+    }
+    CACHE_UNLOCK(c);
+
+    return cnt;
+}
+
+// Outside a GC, ObjectSpace is walking the references. rb_gc_mark() can then
+// start a GC that calls ox_cache_mark() again, so the lock must not be held.
+static void walk_values(Cache c) {
+    VALUE    vals[WALK_MAX];
+    uint64_t i   = 0;
+    size_t   pos = 0;
+    size_t   cnt;
+    size_t   n;
+
+    while (0 < (cnt = walk_next(c, &i, &pos, vals))) {
+        for (n = 0; n < cnt; n++) {
+            rb_gc_mark(vals[n]);
+        }
+    }
+}
+
 void ox_cache_mark(void *ptr) {
     Cache    c = (Cache)ptr;
     uint64_t i;
 
+    if (c->sees_gc && !rb_during_gc()) {
+        if (c->mark) {
+            walk_values(c);
+        }
+        return;
+    }
     // Ruby 4.1 runs the GC per Ractor, so other Ractors can be interning
     // while this runs. No locked section allocates, so a GC never waits here.
     CACHE_LOCK(c);
