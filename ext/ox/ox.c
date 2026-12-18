@@ -74,6 +74,7 @@ ID ox_exception_id;
 ID ox_excl_id;
 ID ox_external_encoding_id;
 ID ox_fileno_id;
+ID ox_flush_id;
 ID ox_force_encoding_id;
 ID ox_inspect_id;
 ID ox_instruct_id;
@@ -1741,6 +1742,7 @@ void Init_ox(void) {
     ox_excl_id              = rb_intern("@excl");
     ox_external_encoding_id = rb_intern("external_encoding");
     ox_fileno_id            = rb_intern("fileno");
+    ox_flush_id             = rb_intern("flush");
     ox_force_encoding_id    = rb_intern("force_encoding");
     ox_inspect_id           = rb_intern("inspect");
     ox_instruct_id          = rb_intern("instruct");

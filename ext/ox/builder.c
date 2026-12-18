@@ -657,13 +657,34 @@ static VALUE builder_file(int argc, VALUE *argv, VALUE self) {
     return rb;
 }
 
+static VALUE call_flush(VALUE io) {
+    return rb_funcall(io, ox_flush_id, 0);
+}
+
+static VALUE skip_flush(VALUE io, VALUE err) {
+    return Qnil;
+}
+
+// The Builder writes to the descriptor, past anything io still buffers. A flush
+// raises for a frozen IO, also through a wrapper, and for one that was never
+// opened, and both can be written to without it.
+static void flush_io(VALUE io) {
+    if (!RB_TYPE_P(io, T_FILE)) {
+        if (rb_respond_to(io, ox_flush_id)) {
+            rb_rescue2(call_flush, io, skip_flush, Qnil, rb_eFrozenError, (VALUE)0);
+        }
+    } else if (!OBJ_FROZEN(io) && 0 <= buf_io_fd(io)) {
+        rb_io_flush(io);
+    }
+}
+
 /* call-seq: io(io, options)
  *
- * Creates a new Builder that will write to an IO instance. When the Builder
- * writes out its buffer and finds the IO closed or reopened on another
- * descriptor, it drops what it has not written, and the next call or close
- * raises an IOError. Only an IO is checked, not another object with a fileno
- * such as a Tempfile.
+ * Creates a new Builder that will write to an IO instance. What the IO has
+ * buffered is flushed first. When the Builder writes out its buffer and finds
+ * the IO closed or reopened on another descriptor, it drops what it has not
+ * written, and the next call or close raises an IOError. Only an IO is checked,
+ * not another object with a fileno such as a Tempfile.
  *
  * - +io+ (String) IO to write to
  * - +options+ - (Hash) formating options
@@ -682,8 +703,7 @@ static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
     if (1 > argc) {
         rb_raise(ox_arg_error_class, "missing IO object");
     }
-    if (!rb_respond_to(*argv, ox_fileno_id) || Qnil == (v = rb_funcall(*argv, ox_fileno_id, 0)) ||
-        0 == (fd = FIX2INT(v))) {
+    if (!rb_respond_to(*argv, ox_fileno_id)) {
         rb_raise(rb_eIOError, "expected an IO that has a fileno.");
     }
     if (2 == argc) {
@@ -702,6 +722,11 @@ static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
             }
             buf_size = NUM2LONG(v);
         }
+    }
+    // Before fileno, as an object's own flush can open another file.
+    flush_io(*argv);
+    if (Qnil == (v = rb_funcall(*argv, ox_fileno_id, 0)) || 0 == (fd = FIX2INT(v))) {
+        rb_raise(rb_eIOError, "expected an IO that has a fileno.");
     }
     // Only an IO can be checked. Anything else that has a fileno, such as a
     // Tempfile, is written to as before.

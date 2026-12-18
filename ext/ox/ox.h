@@ -199,6 +199,7 @@ extern ID ox_exception_id;
 extern ID ox_excl_id;
 extern ID ox_external_encoding_id;
 extern ID ox_fileno_id;
+extern ID ox_flush_id;
 extern ID ox_force_encoding_id;
 extern ID ox_inspect_id;
 extern ID ox_instruct_id;
