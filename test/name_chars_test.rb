@@ -29,6 +29,10 @@
 # end the name where it is written -- a byte at or below a space, '<', '>',
 # '&', '/', '=', and '"' in an attribute name. A name that is odd but reads
 # back whole, '1abc' or 'a-b' or an element name holding a '"', still goes out.
+#
+# The first character of an element name is written right after the '<', so a
+# '!' or a '?' there starts a comment, a CDATA section, a DOCTYPE or an
+# instruction, and what follows is read as part of it.
 
 $LOAD_PATH << File.join(File.dirname(__FILE__), '../lib')
 $LOAD_PATH << File.join(File.dirname(__FILE__), '../ext')
@@ -111,6 +115,18 @@ class NameCharsTest < ::Test::Unit::TestCase
     name = 'a<b/><injected'
     assert_raise(Ox::SyntaxError) { Ox.dump(Ox::Element.new(name)) }
     assert_raise(Ox::SyntaxError) { Ox::Builder.new(indent: -1) { |b| b.element(name) } }
+  end
+
+  def test_an_element_name_can_not_start_other_markup
+    ['!--', '![CDATA[', '!DOCTYPE', '!a', '!', '?xml', '?'].each do |name|
+      ELEMENT.each do |where, w|
+        e = assert_raise(Ox::SyntaxError, "#{where} #{name}") { w.call(name) }
+        assert_equal("An element name can not start with '#{name[0]}'.", e.message, where)
+      end
+    end
+    ['!a', '?a'].each do |name|
+      ATTRIBUTE.each { |where, w| assert_nothing_raised("#{where} #{name}") { w.call(name) } }
+    end
   end
 
   # A NUL used to cut the whole document short in the one writer that let it

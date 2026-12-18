@@ -30,8 +30,9 @@ inline static void check_unescaped(const char *str, size_t size) {
     }
 }
 
-/* Refuses a name only for a character that could end it where it is written,
- * the narrow rule #469 settled on, since anything else is odd but round trips.
+/* Refuses a name only for a character that could end it where it is written, or
+ * that makes the "<" before an element name start something else. That is the
+ * narrow rule #469 settled on, since anything else is odd but round trips.
  * A byte XML can not hold at all keeps the message the values raise with.
  *
  * Escaping is not the answer here even where a table has an escape: a name is
@@ -48,6 +49,11 @@ inline static void check_name_chars(const char *str, size_t size, bool attr) {
     // back as the end tag of whatever element is open around it.
     if (0 == size) {
         rb_raise(ox_syntax_error_class, "%s name can not be empty.", attr ? "An attribute" : "An element");
+    }
+    // "<!" starts a comment, a CDATA section or a DOCTYPE, and "<?" starts an
+    // instruction.
+    if (!attr && ('!' == *str || '?' == *str)) {
+        rb_raise(ox_syntax_error_class, "An element name can not start with '%c'.", *str);
     }
     if (NULL == bad) {
         return;
