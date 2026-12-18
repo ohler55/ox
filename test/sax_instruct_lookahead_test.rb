@@ -61,7 +61,8 @@ class SaxInstructLookaheadTest < ::Test::Unit::TestCase
   end
 
   def test_content_that_is_not_attributes
-    { 'b c' => [], 'a="1" b c' => [[:attr, :a, '1']], "a='1' b" => [[:attr, :a, '1']] }.each do |content, attrs|
+    { 'b c' => [], 'a/b="1"' => [], 'a<b="1"' => [], 'a="1" b c' => [[:attr, :a, '1']],
+      "a= '>' b" => [[:attr, :a, '>']] }.each do |content, attrs|
       assert_equal([[:instruct, 'x'], *attrs, [:text, content], [:end_instruct, 'x']], events("<?x #{content}?>"), content)
     end
   end
@@ -72,12 +73,15 @@ class SaxInstructLookaheadTest < ::Test::Unit::TestCase
 
   def test_empty_read_in_the_content
     ['', 'a="1" '].each do |attrs|
-      parts = ["<?x #{attrs}hello", '', ' world?>']
-      io = Object.new
-      io.define_singleton_method(:readpartial) { |_max| parts.shift || raise(EOFError) }
-      handler = Events.new
-      Ox.sax_parse(handler, io, convert_special: true, smart: false, skip: :skip_none)
-      assert_equal([:text, "#{attrs}hello world"], handler.events.assoc(:text))
+      found = parse(io_of(["<?x #{attrs}hello", '', ' world?>']))
+      assert_equal([:text, "#{attrs}hello world"], found.assoc(:text))
+    end
+  end
+
+  def test_empty_read_in_a_valid_instruction
+    [['<?x a=', '"1>2"?>'], ['<?x a = ', "'1>2'?>"], ['<?x a="1"?', '>'], ['<?x?', '>']].each do |start, rest|
+      found = parse(io_of(["<a>#{start}", '', "#{rest}tail</a>"]))
+      assert_equal(events("<a>#{start}#{rest}tail</a>"), found, start)
     end
   end
 
@@ -87,14 +91,33 @@ class SaxInstructLookaheadTest < ::Test::Unit::TestCase
     end
   end
 
+  # A handler that raises stops the parse, so a long token may not be read first.
+  def test_long_content_is_reported_before_the_rest_is_read
+    [' ', 'a', 'a="x', 'a=x'].each do |start|
+      parts = ["<?x #{start}", *([start[-1] * 4096] * 100)]
+      handler = Events.new
+      handler.define_singleton_method(:error) { |message, _line, _column| raise(message) }
+      assert_raise_message(TOO_LARGE) { Ox.sax_parse(handler, io_of(parts)) }
+      assert_operator(parts.size, :>, 90, start)
+    end
+  end
+
   private
 
+  def io_of(parts)
+    io = Object.new
+    io.define_singleton_method(:readpartial) { |max| parts.empty? ? raise(EOFError) : parts.shift[0, max] }
+    io
+  end
+
+  def parse(input)
+    handler = Events.new
+    Ox.sax_parse(handler, input, convert_special: true, smart: false, skip: :skip_none)
+    handler.events
+  end
+
   def events(xml)
-    found = [xml, StringIO.new(xml)].map do |input|
-      handler = Events.new
-      Ox.sax_parse(handler, input, convert_special: true, smart: false, skip: :skip_none)
-      handler.events
-    end
+    found = [xml, StringIO.new(xml)].map { |input| parse(input) }
     assert_equal(*found)
     found.first
   end
