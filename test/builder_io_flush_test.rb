@@ -33,17 +33,41 @@ class BuilderIoFlushTest < ::Test::Unit::TestCase
     end
   end
 
-  # As a frozen Tempfile does.
-  def test_frozen_object_whose_flush_raises
-    frozen = Struct.new(:fileno) do
+  # A frozen IO cannot be flushed, and a wrapper passes its FrozenError on.
+  def test_frozen_io
+    Tempfile.create('ox_flush', binmode: true) do |file|
+      io = IO.for_fd(file.fileno, 'wb', autoclose: false).freeze
+      [io, SimpleDelegator.new(io)].each do |target|
+        Ox::Builder.io(target, indent: -1) { |b| b.element('a') }
+      end
+      assert_equal('<a/><a/>', File.binread(file.path))
+    end
+  end
+
+  def test_frozen_wrapper
+    wrapper = Struct.new(:io) do
+      def fileno
+        io.fileno
+      end
+
       def flush
-        raise(FrozenError, "can't modify frozen File")
+        io.flush
       end
     end
     Tempfile.create('ox_flush', binmode: true) do |file|
-      Ox::Builder.io(frozen.new(file.fileno).freeze, indent: -1) { |b| b.element('a') }
-      assert_equal('<a/>', File.binread(file.path))
+      file.write('head')
+      Ox::Builder.io(wrapper.new(file).freeze, indent: -1) { |b| b.element('a') }
+      assert_equal('head<a/>', File.binread(file.path))
     end
+  end
+
+  def test_bad_option_is_refused_before_the_flush
+    io = Struct.new(:fileno) do
+      def flush
+        raise('flushed')
+      end
+    end
+    assert_raise(Ox::ParseError) { Ox::Builder.io(io.new(1), indent: 'x') }
   end
 
   def test_flush_that_opens_another_file
