@@ -312,10 +312,12 @@ static void sax_drive_init(SaxDrive dr, VALUE handler, VALUE io, SaxOptions opti
     dr->blocked   = 0;
     dr->abort     = false;
 
-    dr->comment_span.start = 0;
-    dr->comment_span.end   = 0;
-    dr->cdata_span.start   = 0;
-    dr->cdata_span.end     = 0;
+    dr->comment_span.start  = 0;
+    dr->comment_span.end    = 0;
+    dr->cdata_span.start    = 0;
+    dr->cdata_span.end      = 0;
+    dr->instruct_span.start = 0;
+    dr->instruct_span.end   = 0;
 
     dr->set_pos  = (Qtrue == rb_ivar_defined(handler, ox_at_pos_id)) ? set_pos : set_long_noop;
     dr->set_line = (Qtrue == rb_ivar_defined(handler, ox_at_line_id)) ? set_line : set_long_noop;
@@ -532,7 +534,9 @@ DONE:
     }
 }
 
-static void read_content(SaxDrive dr, char *content, size_t len) {
+// Returns whether the content was read to its end, the "?>". If not, last is the
+// last character read.
+static bool read_content(SaxDrive dr, char *content, size_t len, char *last) {
     char  c;
     char  prev = '\0';
     char *end  = content + len;
@@ -544,6 +548,7 @@ static void read_content(SaxDrive dr, char *content, size_t len) {
         }
         if (end <= content) {
             ox_sax_drive_error(dr, "processing instruction content too large");
+            prev = c;
             break;
         }
         *content++ = c;
@@ -553,6 +558,9 @@ static void read_content(SaxDrive dr, char *content, size_t len) {
     if ('\0' == c && '?' == prev) {
         ox_sax_drive_error(dr, NO_TERM "document not terminated");
     }
+    *last = prev;
+
+    return '>' == c && '?' == prev;
 }
 
 // Records that no terminator follows start up to where the scan stopped, at
@@ -566,23 +574,31 @@ static void unterm_span_set(Buf buf, UntermSpan span, int64_t start) {
     span->end   = buf_offset(buf);
 }
 
-// read_attrs() rewrites what it reads in place, and the parser reads it again
-// from from on, so a terminator it made there cuts the spans short.
-static void unterm_spans_rewritten(SaxDrive dr, const char *from, const char *to) {
-    Buf buf = &dr->buf;
+// Skips the rest of an instruction whose content was cut off, to after its "?>".
+// If there is none, the parser goes on from where the content was cut off.
+// Returns the next character.
+static char skip_instruction(SaxDrive dr, char prev) {
+    Buf             buf   = &dr->buf;
+    struct _checkPt cp    = CHECK_PT_INIT;
+    int64_t         start = buf_offset(buf);
+    char            c;
 
-    for (; from < to && from + 2 < buf->read_end; from++) {
-        int64_t past = buf->head_off + (from + 3 - buf->head);
-
-        if ('>' != from[2] || from[0] != from[1]) {
-            continue;
+    buf_protect(buf);
+    buf_checkpoint(buf, &cp);
+    // Unless an earlier one scanned past this start without a "?>".
+    if (start < dr->instruct_span.start || dr->instruct_span.end <= start) {
+        while ('\0' != (c = buf_get(buf))) {
+            if ('>' == c && '?' == prev) {
+                return buf_get(buf);
+            }
+            prev = c;
         }
-        if ('-' == *from && dr->comment_span.start < past) {
-            dr->comment_span.start = past;
-        } else if (']' == *from && dr->cdata_span.start < past) {
-            dr->cdata_span.start = past;
-        }
+        unterm_span_set(buf, &dr->instruct_span, start);
     }
+    buf_checkback(buf, &cp);
+    ox_sax_drive_error(dr, NO_TERM "instruction not terminated");
+
+    return buf_get(buf);
 }
 
 // Why read_attrs() set dr->err.
@@ -654,6 +670,9 @@ static char read_instruction(SaxDrive dr) {
     off_t     pos  = dr->buf.pos - 1;
     off_t     line = dr->buf.line;
     off_t     col  = dr->buf.col - 1;
+    char     *stop;
+    char      last  = '\0';
+    bool      ended = true;
     off_t     end_pos;
     off_t     end_line;
     off_t     end_col;
@@ -677,7 +696,7 @@ static char read_instruction(SaxDrive dr) {
         buf_get(&dr->buf);
     } else if (is_white(c) && needs_content(dr, c, sizeof(content) - 1)) {
         buf_reset(&dr->buf);
-        read_content(dr, content, sizeof(content) - 1);
+        ended = read_content(dr, content, sizeof(content) - 1, &last);
     }
     // read_attrs() can slide the buffer contents toward head to make room, and
     // pro moves with them, so keep the position relative to pro.
@@ -708,16 +727,17 @@ static char read_instruction(SaxDrive dr) {
             dr->set_col(dr->handler, col);
             rb_funcall2(dr->handler, ox_text_id, 1, args);
         }
-        // A value that is not closed was read to the "?>", so stay there if the
-        // content ends elsewhere, as when it is too long.
-        if (ERR_NOT_CLOSED != dr->err || dr->buf.tail == dr->buf.pro + coff) {
-            unterm_spans_rewritten(dr, dr->buf.pro + coff, dr->buf.tail);
-            dr->buf.tail = dr->buf.pro + coff;
+        // read_attrs() stopped inside the content, or past it if the content was
+        // cut off. Only go on from there, as it rewrites what it reads.
+        stop = dr->buf.pro + coff;
+        if (dr->buf.tail <= stop) {
+            c            = (dr->buf.tail < stop) ? last : c;
+            dr->buf.tail = stop;
             dr->buf.pos  = end_pos;
             dr->buf.line = end_line;
             dr->buf.col  = end_col;
         }
-        c = buf_get(&dr->buf);
+        c = (ended || ERR_NOT_CLOSED == dr->err) ? buf_get(&dr->buf) : skip_instruction(dr, c);
     } else {
         pos  = dr->buf.pos;
         line = dr->buf.line;

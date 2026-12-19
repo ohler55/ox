@@ -213,6 +213,7 @@ encoding = "UTF-8" ?>},
                      [:instruct, "bad"],
                      [:error, "processing instruction content too large", 1, 4102],
                      [:text, "foo #{'a' * size} <"],
+                     [:error, "Not Terminated: instruction not terminated", 1, 4102],
                      [:end_instruct, "bad"],
                      [:error, "Not Terminated: text not terminated", 1, 4110],
                      [:text, "overflow"]

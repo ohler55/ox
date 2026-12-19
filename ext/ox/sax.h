@@ -51,6 +51,7 @@ typedef struct _saxDrive {
 
     struct _untermSpan comment_span;
     struct _untermSpan cdata_span;
+    struct _untermSpan instruct_span;
 
     rb_encoding *encoding;
     int          err;
