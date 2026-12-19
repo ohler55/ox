@@ -39,7 +39,8 @@ class SaxInstructQuestionMarkTest < ::Test::Unit::TestCase
   end
 
   def test_input_that_ends_after_a_question_mark
-    assert_equal([[:error, 'Not Terminated: document not terminated'], [:text, 'a b?']], events('<?pi a b?'))
+    assert_equal([[:error, 'Not Terminated: document not terminated'], [:text, 'a b?'],
+                  [:error, 'Not Terminated: instruction not terminated']], events('<?pi a b?'))
   end
 
   def test_content_limit
