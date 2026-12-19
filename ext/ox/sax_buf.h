@@ -79,7 +79,7 @@ static inline void buf_backup(Buf buf) {
     buf->tail--;
     buf->col--;
     buf->pos--;
-    if (0 >= buf->col) {
+    if (0 > buf->col) {
         buf->line--;
         // allow col to be negative since we never backup twice in a row
     }

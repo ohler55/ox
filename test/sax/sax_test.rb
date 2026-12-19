@@ -625,7 +625,7 @@ encoding = "UTF-8" ?>},
     Ox.default_options = $ox_sax_options
     parse_compare(%{no tag, only text},
                   [
-                    [:error, 'Not Terminated: text not terminated', 0, 17],
+                    [:error, 'Not Terminated: text not terminated', 1, 17],
                     [:text, 'no tag, only text']
                   ])
   end
