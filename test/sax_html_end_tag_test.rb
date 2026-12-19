@@ -68,8 +68,27 @@ class SaxHtmlEndTagTest < ::Test::Unit::TestCase
     end
   end
 
+  def test_no_read_after_the_end
+    ['<div>x</div foo', '<div>x</div ', '<div>x</div/', '<script>x</script foo'].each do |xml|
+      handler = Events.new
+      assert_nothing_raised(xml) { Ox.sax_html(handler, reader([xml], after: IOError)) }
+      assert_equal(['x', 'Not Terminated: end tag not terminated'], [handler.events[1], *handler.errors], xml)
+    end
+  end
+
+  def test_nul_is_not_the_end
+    handler = Events.new
+    Ox.sax_html(handler, reader(["<body><div>x</div \0><p>a</p></body>"]))
+    assert_include(handler.events, :p)
+  end
+
   def test_only_in_html
-    assert_equal([:r, :b, 'x', '/b', 'oo>', '/r'], parse('<r><b>x</b foo></r>', :sax_parse).events)
+    [false, true].each do |smart|
+      assert_equal([:r, :b, 'x', '/b', 'oo>', '/r'], parse('<r><b>x</b foo></r>', :sax_parse, smart: smart).events)
+    end
+    xml = '<html><b>x</b foo></html>'
+    assert_equal([:html, :b, 'x', '/b', '/html'], parse(xml, :sax_parse, smart: true).events)
+    assert_equal([:html, :b, 'x', '/b', '/html'], parse(xml, :sax_html, overlay: Ox.sax_html_overlay).events)
   end
 
   private
@@ -78,13 +97,18 @@ class SaxHtmlEndTagTest < ::Test::Unit::TestCase
     parse(xml, :sax_html)
   end
 
-  def parse(xml, method)
-    chunks = xml.scan(/.{1,5}/m)
+  # Raises EOFError once at the end, and then the error given.
+  def reader(chunks, after: EOFError)
+    errors = [EOFError]
     io = Object.new
-    io.define_singleton_method(:readpartial) { |_max| chunks.shift || raise(EOFError) }
-    options = {convert_special: true, skip: :skip_none, symbolize: true}
-    options[:smart] = false if :sax_parse == method
-    found = [xml, StringIO.new(xml), io].map do |input|
+    io.define_singleton_method(:readpartial) { |_max| chunks.shift || raise(errors.shift || after) }
+    io
+  end
+
+  def parse(xml, method, options = {})
+    options = {convert_special: true, skip: :skip_none, symbolize: true}.merge(options)
+    options = {smart: false}.merge(options) if :sax_parse == method
+    found = [xml, StringIO.new(xml), reader(xml.scan(/.{1,5}/m))].map do |input|
       handler = Events.new
       Ox.send(method, handler, input, options)
       handler

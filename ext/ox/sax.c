@@ -1254,8 +1254,11 @@ static char read_element_end(SaxDrive dr) {
     } else if (is_white(c)) {
         c = buf_next_non_white(&dr->buf);
     }
-    // c should be > and current is one past so read another char
-    c  = buf_get(&dr->buf);
+    // c should be > and current is one past so read another char. Do not read an
+    // IO again after its end, but a NUL from it is not the end.
+    if ('\0' != c || !dr->buf.eof) {
+        c = buf_get(&dr->buf);
+    }
     nv = stack_peek(&dr->stack);
     if (0 != nv && nv_same_name(nv, dr->buf.str, dr->options.smart)) {
         name = nv->val;
