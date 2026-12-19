@@ -63,7 +63,9 @@ class SaxJumpTermTest < ::Test::Unit::TestCase
                  'x</SCRIPT', 'x</Scrip'].freeze
 
   # Bodies that were already read correctly, so nothing about them may change.
-  UNCHANGED = ['x', 'a<b', 'a << b', 'a</s<b', 'a</x', 'a</p>', '</s ', "a\nb"].freeze
+  UNCHANGED = ['x', 'a<b', 'a << b', 'a</s<b', 'a</x', 'a</p>', '</s ', "a\nb",
+               'a</s >b', 'a</scriptx>b', 'a</script-x >b',
+               'if (0 < /script/.exec(a)) b', 'a</ script b'].freeze
 
   def setup
     @saved = Ox.default_options

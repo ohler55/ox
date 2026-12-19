@@ -1305,11 +1305,22 @@ static char read_element_end(SaxDrive dr) {
     if ('\0' == (c = read_name_token(dr))) {
         return '\0';
     }
-    if (is_white(c)) {
+    if (NULL != dr->options.hints && (is_white(c) || '/' == c)) {
+        // HTML ignores attributes and a '/' in an end tag.
+        while ('>' != c && '\0' != c) {
+            c = buf_get(&dr->buf);
+        }
+        if ('\0' == c) {
+            ox_sax_drive_error(dr, NO_TERM "end tag not terminated");
+        }
+    } else if (is_white(c)) {
         c = buf_next_non_white(&dr->buf);
     }
-    // c should be > and current is one past so read another char
-    c  = buf_get(&dr->buf);
+    // c should be > and current is one past so read another char. Do not read an
+    // IO again after its end, but a NUL from it is not the end.
+    if ('\0' != c || !dr->buf.eof) {
+        c = buf_get(&dr->buf);
+    }
     nv = stack_peek(&dr->stack);
     if (0 != nv && nv_same_name(nv, dr->buf.str, dr->options.smart)) {
         name = nv->val;
@@ -1476,18 +1487,26 @@ static int read_jump_term(Buf buf, const char *pat) {
     struct _checkPt cp;
     char            c;
     int             match = 0;
+    int64_t         start = buf_offset(buf);
 
     buf_checkpoint(buf, &cp);  // right after <
     // A document byte over 0x7F is negative where char is signed, and tolower()
     // is only defined for an unsigned char value or EOF. An implementation that
     // indexes a table with the argument reads outside it.
     if ('/' == (c = buf_next_non_white(buf)) && *pat == tolower((unsigned char)(c = buf_next_non_white(buf)))) {
+        bool spaced = 2 < buf_offset(buf) - start;
+
         for (pat++; '\0' != *pat; pat++) {
             if (*pat != tolower((unsigned char)(c = buf_get(buf)))) {
                 break;
             }
         }
-        match = ('\0' == *pat && '>' == (c = buf_next_non_white(buf)));
+        // As in HTML, white space or a '/' ends the name, whatever follows it. Not
+        // with white space before the name, as in the JavaScript 0 < /script/.
+        if ('\0' == *pat) {
+            c     = spaced ? buf_next_non_white(buf) : buf_get(buf);
+            match = ('>' == c || (!spaced && ('/' == c || is_white(c))));
+        }
     }
     if (match || '<' == c) {
         buf_checkback(buf, &cp);
