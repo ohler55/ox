@@ -397,8 +397,8 @@ DONE:
     next_non_white(pi);
     c    = *pi->s;
     *end = '\0';  // terminate name
-    // Ox uses the attributes of these two.
-    can_be_text = (0 != strcmp("xml", target) && 0 != strcmp("ox", target));
+    // Ox uses the attributes of these two. Text needs white space before it.
+    can_be_text = ('?' != *content_ptr && 0 != strcmp("xml", target) && 0 != strcmp("ox", target));
     if ('?' != c) {
         while ('?' != c) {
             pi->last = 0;

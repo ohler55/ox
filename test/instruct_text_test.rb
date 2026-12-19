@@ -76,6 +76,37 @@ class InstructTextTest < ::Test::Unit::TestCase
     assert_equal(%i[r], handler.elements)
   end
 
+  def test_sax_only_attributes_after_text
+    handler = sax('<?php $a = $b->c; ?><?pi a="1"?><r/>')
+    assert_equal([[:a, '1']], handler.attrs)
+    assert_equal(['$a = $b->c; '], handler.texts)
+  end
+
+  # The '>' or the '?' comes after the longest content that is reported.
+  def test_sax_past_the_limit
+    ["a=\"#{'x' * 4089}\"? <b/>", "a=\"1\"?#{' ' * 4090}<b/>", "a=\"#{'x' * 4093}\" ? <b/>", "a=#{'x' * 4094}><b/>",
+     "a=\"#{'x' * 9000}\" b=x><b/>"].each do |content|
+      handler = sax("<r><?php #{content}?><s/></r>")
+      assert_equal(%i[r s], handler.elements, "#{content[0, 8]} #{content.size}")
+      assert_equal([content[0, LIMIT]], handler.texts)
+      assert_include(handler.errors, 'processing instruction content too large')
+    end
+  end
+
+  # An empty read can lose content, but it must not be read as elements.
+  def test_sax_empty_read
+    ['$a = $b->c;', '$a = $b ? 1 : 2;', '$a = $b ? ', 'a="1"? b'].each do |start|
+      %i[sax_parse sax_html].each do |method|
+        parts = ["<div><?php #{start}", '', ' echo "<b/>"; ?><p/></div>']
+        io = Object.new
+        io.define_singleton_method(:readpartial) { |max| parts.empty? ? raise(EOFError) : parts.shift[0, max] }
+        handler = Events.new
+        Ox.send(method, handler, io, convert_special: true, skip: :skip_none, symbolize: true)
+        assert_equal(%i[div p], handler.elements, start)
+      end
+    end
+  end
+
   # The parser goes on from where it took the instruction to end.
   def test_sax_without_an_end
     ['a=x>', 'a="1"?', '? ', 'a="1" ? >', '? >'].each do |content|
@@ -96,7 +127,8 @@ class InstructTextTest < ::Test::Unit::TestCase
 
   # The "?>" of a later instruction is not the end of these.
   def test_sax_before_another_instruction
-    ['<?pi a="1" ? >', '<?pi ? >', '<?xml version=1.0>', '<?xml version="1.0"? >'].each do |start|
+    ['<?pi a="1" ? >', '<?pi ? >', "<?pi a=\"1\"?#{' ' * 5000}>",
+     '<?xml version=1.0>', '<?xml version="1.0"? >'].each do |start|
       handler = sax("#{start}<r><?pi b='2'?></r>")
       assert_equal(%i[r], handler.elements, start)
       assert_include(handler.attrs, [:b, '2'], start)
@@ -138,6 +170,18 @@ class InstructTextTest < ::Test::Unit::TestCase
     assert_equal([' a=x b="1"', {}], load_instruct('a=x b="1"', :strict))
     %i[tolerant auto_define].each do |effort|
       assert_equal([nil, { a: 'x', b: '1' }], load_instruct('a=x b="1"', effort))
+    end
+  end
+
+  def test_load_single_quotes
+    assert_equal([nil, { a: '1', b: '2' }], load_instruct(%(a="1" b='2'), :strict))
+  end
+
+  def test_load_without_white_space_after_the_target
+    ['<r><?pi??></r>', '<r><?pi?a?></r>', '<r><?pi? <e/>?></r>'].each do |xml|
+      %i[strict tolerant auto_define].each do |effort|
+        assert_raise(Ox::ParseError, "#{effort} #{xml}") { Ox.load(xml, mode: :generic, effort: effort) }
+      end
     end
   end
 
