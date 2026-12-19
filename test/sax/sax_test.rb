@@ -216,7 +216,7 @@ encoding = "UTF-8" ?>},
                      [:error, "Not Terminated: instruction not terminated", 1, 4102],
                      [:end_instruct, "bad"],
                      [:error, "Not Terminated: text not terminated", 1, 4110],
-                     [:text, "overflow"]
+                     [:text, ";overflow"]
                    ]
                  )
   end

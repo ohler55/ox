@@ -22,9 +22,9 @@ typedef struct _saxOptions {
     Hints    hints;
 } *SaxOptions;
 
-// Input offsets from where a comment or CDATA that was not terminated started
-// to where its scan stopped, at the end of the input or a NUL byte in it. No
-// terminator is in that span.
+// Input offsets from where a scan for the end of a comment, CDATA or an
+// instruction started to where it stopped, at the end of the input or a NUL
+// byte in it. No terminator is in that span.
 typedef struct _untermSpan {
     int64_t start;
     int64_t end;

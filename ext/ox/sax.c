@@ -575,12 +575,13 @@ static void unterm_span_set(Buf buf, UntermSpan span, int64_t start) {
 }
 
 // Skips the rest of an instruction whose content was cut off, to after its "?>".
-// If there is none, the parser goes on from where the content was cut off.
-// Returns the next character.
-static char skip_instruction(SaxDrive dr, char prev) {
+// If there is none, the parser goes on from where the content was cut off, with
+// prev if that was read but not reported. Returns the next character.
+static char skip_instruction(SaxDrive dr, char prev, bool reported) {
     Buf             buf   = &dr->buf;
     struct _checkPt cp    = CHECK_PT_INIT;
     int64_t         start = buf_offset(buf);
+    char            first = prev;
     char            c;
 
     buf_protect(buf);
@@ -597,8 +598,13 @@ static char skip_instruction(SaxDrive dr, char prev) {
     }
     buf_checkback(buf, &cp);
     ox_sax_drive_error(dr, NO_TERM "instruction not terminated");
+    if (reported || '\0' == first) {
+        return buf_get(buf);
+    }
+    // read_name_token() may have ended a name here.
+    *(buf->tail - 1) = first;
 
-    return buf_get(buf);
+    return first;
 }
 
 // Why read_attrs() set dr->err.
@@ -737,7 +743,12 @@ static char read_instruction(SaxDrive dr) {
             dr->buf.line = end_line;
             dr->buf.col  = end_col;
         }
-        c = (ended || ERR_NOT_CLOSED == dr->err) ? buf_get(&dr->buf) : skip_instruction(dr, c);
+        if (ended || ERR_NOT_CLOSED == dr->err) {
+            c = buf_get(&dr->buf);
+        } else {
+            // One more character was read to see that the content is too long.
+            c = skip_instruction(dr, c, coff < (ptrdiff_t)sizeof(content));
+        }
     } else {
         pos  = dr->buf.pos;
         line = dr->buf.line;

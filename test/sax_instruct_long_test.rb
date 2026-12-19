@@ -74,6 +74,16 @@ class SaxInstructLongTest < ::Test::Unit::TestCase
     end
   end
 
+  # The character after the content is read to see that it is too long, or to end
+  # the name b.
+  def test_not_terminated_keeps_the_next_character
+    [["b c #{'x' * 4091}", ''], ["b c #{'x' * 4091}", 'y'], ["a=\"#{LONG}\" b", ''], ["a=\"#{LONG}\" b", '>y']].each do |content, text|
+      found = parse("<r><?pi #{content}#{text}<s/>tail</r>")
+      assert_equal(%i[r s], found.elements, [content[0, 8], text])
+      assert_equal([content[0, 4095], text, 'tail'] - [''], found.texts, [content[0, 8], text])
+    end
+  end
+
   # Word writes instructions like this one, without a "?>".
   def test_html_from_word
     xml = "<html><body><?xml:namespace prefix = o ns = \"urn:x\" />#{'<p>text</p>' * 1000}<div>last</div></body></html>"
@@ -98,13 +108,14 @@ class SaxInstructLongTest < ::Test::Unit::TestCase
   end
 
   def test_empty_read_before_the_end
-    parts = ['<r><?pi b c?', '', '><s/>tail</r>']
-    io = Object.new
-    io.define_singleton_method(:readpartial) { |_max| parts.shift || raise(EOFError) }
-    handler = Events.new
-    Ox.sax_parse(handler, io)
-    assert_equal(%i[r s], handler.elements)
-    assert_equal(['b c?', 'tail'], handler.texts)
+    [['b c?', '>'], ["a=\"#{'x' * 4088}\" b ", '?>']].each do |content, rest|
+      chunks = "<r><?pi #{content}".scan(/.{1,100}/m) + ['', "#{rest}<s/>tail</r>"]
+      handler = Events.new
+      Ox.sax_parse(handler, reader(chunks), skip: :skip_none)
+      assert_equal(%i[r s], handler.elements, content[0, 8])
+      assert_equal([content, 'tail'], handler.texts, content[0, 8])
+      assert_not_include(handler.errors, NOT_TERMINATED, content[0, 8])
+    end
   end
 
   def test_position_after_it
@@ -114,11 +125,14 @@ class SaxInstructLongTest < ::Test::Unit::TestCase
 
   private
 
-  def parse(xml)
-    chunks = xml.scan(/.{1,7}/m)
+  def reader(chunks)
     io = Object.new
     io.define_singleton_method(:readpartial) { |_max| chunks.shift || raise(EOFError) }
-    found = [xml, StringIO.new(xml), io].map do |input|
+    io
+  end
+
+  def parse(xml)
+    found = [xml, StringIO.new(xml), reader(xml.scan(/.{1,7}/m))].map do |input|
       handler = Events.new
       Ox.sax_parse(handler, input, convert_special: true, smart: false, skip: :skip_none)
       handler
