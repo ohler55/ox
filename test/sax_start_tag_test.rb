@@ -71,7 +71,7 @@ class SaxStartTagTest < ::Test::Unit::TestCase
 
   def test_slash_in_xml
     [false, true].each do |smart|
-      found = parse('<r><b a="1"/c="2">x<d/></r>', :sax_parse, smart)
+      found = parse('<r><b a="1"/c="2">x<d/></r>', :sax_parse, smart: smart)
       assert_equal([:r, :b, 'a=1', '/b', 'c="2">x', :d, '/d', '/r'], found.events)
       assert_equal([NOT_CLOSED], found.errors)
     end
@@ -115,16 +115,35 @@ class SaxStartTagTest < ::Test::Unit::TestCase
     assert_equal([:body, :br, '/br', '=">', :i, '"x"', '/i', '/body'], found.events)
   end
 
-  def test_no_read_after_the_end
-    ['<body><b a="1"/c=', '<body><b a='].each do |xml|
-      chunks = [xml]
-      errors = [EOFError]
-      io = Object.new
-      io.define_singleton_method(:readpartial) { |_max| chunks.shift || raise(errors.shift || IOError) }
-      handler = Events.new
-      assert_nothing_raised(xml) { Ox.sax_html(handler, io) }
-      assert_equal(%i[body b], handler.events.first(2), xml)
+  def test_equals_sign_after_the_name
+    %i[sax_html sax_parse].each do |method|
+      found = parse('<body><b="1" c="2">x</b><p>y</p></body>', method)
+      assert_equal([:body, :b, '=1', 'c=2', 'x', '/b', :p, 'y', '/p', '/body'], found.events)
+      assert_equal([], found.errors)
     end
+  end
+
+  def test_no_read_after_the_end
+    {'<body><b a="1"/c=' => :b, '<body><b a=' => :b, '<body><script/src="x">' => :script, '<body><title>a' => :title}.each do |xml, name|
+      handler = Events.new
+      assert_nothing_raised(xml) { Ox.sax_html(handler, reader([xml], after: IOError)) }
+      assert_equal([:body, name], handler.events.first(2), xml)
+    end
+  end
+
+  def test_nul_is_not_the_end
+    ["<b a=\0>x</b>", "<textarea>a\0"].each do |xml|
+      handler = Events.new
+      Ox.sax_html(handler, reader(["<body>#{xml}<p>y</p></body>"]))
+      assert_include(handler.events, :p, xml)
+    end
+  end
+
+  def test_slash_with_an_overlay_or_smart
+    xml = '<html><img src="x"/alt="y"></html>'
+    events = [:html, :img, 'src=x', 'alt=y', '/img', '/html']
+    assert_equal(events, parse(xml, :sax_parse, smart: true).events)
+    assert_equal(events, parse(xml, :sax_html, overlay: Ox.sax_html_overlay).events)
   end
 
   def test_cut_off_after_a_slash
@@ -140,13 +159,18 @@ class SaxStartTagTest < ::Test::Unit::TestCase
 
   private
 
-  def parse(xml, method, smart = false)
-    chunks = xml.scan(/.{1,5}/m)
+  # Raises EOFError once at the end, and then the error given.
+  def reader(chunks, after: EOFError)
+    errors = [EOFError]
     io = Object.new
-    io.define_singleton_method(:readpartial) { |_max| chunks.shift || raise(EOFError) }
-    options = {convert_special: true, skip: :skip_none, symbolize: true}
-    options[:smart] = smart if :sax_parse == method
-    found = [xml, StringIO.new(xml), io].map do |input|
+    io.define_singleton_method(:readpartial) { |_max| chunks.shift || raise(errors.shift || after) }
+    io
+  end
+
+  def parse(xml, method, options = {})
+    options = {convert_special: true, skip: :skip_none, symbolize: true}.merge(options)
+    options = {smart: false}.merge(options) if :sax_parse == method
+    found = [xml, StringIO.new(xml), reader(xml.scan(/.{1,5}/m))].map do |input|
       handler = Events.new
       Ox.send(method, handler, input, options)
       handler

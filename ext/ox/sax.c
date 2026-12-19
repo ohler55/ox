@@ -1173,6 +1173,9 @@ static char read_element_start(SaxDrive dr) {
         args[0] = name;
         rb_funcall2(dr->handler, ox_start_element_id, 1, args);
     }
+    // read_name_token() wrote a '\0' over c, and read_attrs() can read it again.
+    *(dr->buf.tail - 1) = c;
+
     closed = false;
     while ('>' != c && '<' != c && '\0' != c) {
         if ('/' != c) {
@@ -1204,8 +1207,9 @@ static char read_element_start(SaxDrive dr) {
             ox_sax_drive_error(dr, WRONG_CHAR "element not closed");
             return c;
         }
-        read_jump(dr, h);
-        return '<';
+        c = read_jump(dr, h);
+        // A NUL read from an IO is not the end.
+        return ('\0' == c && dr->buf.eof) ? '\0' : '<';
     } else {
         stack_push(&dr->stack, ename, nlen, name, h);
     }
@@ -1505,7 +1509,7 @@ static char read_attrs(SaxDrive dr, char c, char termc, char term2, int is_xml, 
     }
     // A '<' in a start tag means that its '>' is missing.
     while (termc != c && term2 != c && ('<' != c || eq_req)) {
-        if ('?' == c && !eq_req) {
+        if ('?' == c) {
             // It ends a name, so it can not start one.
             ox_sax_drive_error(dr, WRONG_CHAR "attribute name expected");
             c = buf_next_non_white(&dr->buf);
