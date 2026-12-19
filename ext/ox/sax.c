@@ -818,13 +818,14 @@ static char read_doctype_lt(SaxDrive dr, int depth) {
 /* Entered after the "<!DOCTYPE " sequence. Ready to read the rest.
  */
 static char read_doctype(SaxDrive dr) {
-    long  pos  = (long)(dr->buf.pos - 9);
-    long  line = (long)(dr->buf.line);
-    long  col  = (long)(dr->buf.col - 9);
+    long  pos = (long)(dr->buf.pos - 9);
+    long  line;
+    long  col = (long)(dr->buf.col - 9);
     char *s;
     Nv    parent = stack_peek(&dr->stack);
 
     buf_backup(&dr->buf); /* back up to the start in case the doctype is empty */
+    line = (long)(dr->buf.line);
     buf_protect(&dr->buf);
     read_delimited(dr, '>', 0);
     if (dr->options.smart && 0 == dr->options.hints) {
@@ -848,10 +849,10 @@ static char read_doctype(SaxDrive dr) {
  */
 static char read_cdata(SaxDrive dr) {
     char            c;
-    char            zero   = '\0';
-    int             end    = 0;
-    long            pos    = (long)(dr->buf.pos - 9);
-    long            line   = (long)(dr->buf.line);
+    char            zero = '\0';
+    int             end  = 0;
+    long            pos  = (long)(dr->buf.pos - 9);
+    long            line;
     long            col    = (long)(dr->buf.col - 9);
     struct _checkPt cp     = CHECK_PT_INIT;
     Nv              parent = stack_peek(&dr->stack);
@@ -863,6 +864,7 @@ static char read_cdata(SaxDrive dr) {
         parent->childCnt++;
     }
     buf_backup(&dr->buf); /* back up to the start in case the cdata is empty */
+    line = (long)(dr->buf.line);
     buf_protect(&dr->buf);
     // An earlier CDATA scanned past this start without a "]]>", so this one
     // stops at its first checkpoint, which is where it would back up to.
@@ -929,13 +931,14 @@ static char read_comment(SaxDrive dr) {
     char            zero = '\0';
     int             end  = 0;
     long            pos  = (long)(dr->buf.pos - 4);
-    long            line = (long)(dr->buf.line);
-    long            col  = (long)(dr->buf.col - 4);
-    struct _checkPt cp   = CHECK_PT_INIT;
+    long            line;
+    long            col = (long)(dr->buf.col - 4);
+    struct _checkPt cp  = CHECK_PT_INIT;
     int64_t         start;
     bool            unterminated;
 
     buf_backup(&dr->buf); /* back up to the start in case the cdata is empty */
+    line = (long)(dr->buf.line);
     buf_protect(&dr->buf);
     // As in read_cdata(), with "-->".
     start        = buf_offset(&dr->buf);
@@ -1286,13 +1289,14 @@ static char read_element_end(SaxDrive dr) {
 static char read_text(SaxDrive dr) {
     VALUE args[1];
     char  c;
-    long  pos      = (long)(dr->buf.pos);
-    long  line     = (long)(dr->buf.line);
+    long  pos = (long)(dr->buf.pos);
+    long  line;
     long  col      = (long)(dr->buf.col - 1);
     Nv    parent   = stack_peek(&dr->stack);
     int   allWhite = 1;
 
     buf_backup(&dr->buf);
+    line = (long)(dr->buf.line);
     buf_protect(&dr->buf);
     while ('<' != (c = buf_get(&dr->buf))) {
         switch (c) {

@@ -13,11 +13,12 @@ require 'ox'
 
 class SaxLineTest < ::Test::Unit::TestCase
   class Lines < ::Ox::Sax
-    attr_reader :lines, :errors
+    attr_reader :lines, :contents, :errors
 
     def initialize
       super
       @lines = []
+      @contents = []
       @errors = []
       @line = @column = nil
     end
@@ -28,6 +29,10 @@ class SaxLineTest < ::Test::Unit::TestCase
 
     def attr(name, _value)
       @lines << [name, @line, @column]
+    end
+
+    %i[text comment cdata doctype].each do |kind|
+      define_method(kind) { |_value| @contents << [kind, @line] }
     end
 
     def error(_message, line, column)
@@ -49,18 +54,30 @@ class SaxLineTest < ::Test::Unit::TestCase
     assert_equal([[5, 1]], parse(%(<r\na="1"\nb="2">\n\n</x></r>)).errors.first(1))
   end
 
+  def test_content_that_starts_with_a_newline
+    {text: "\nx", comment: "<!--\nx-->", cdata: "<![CDATA[\nx]]>"}.each do |kind, content|
+      assert_equal([[kind, 1]], parse(%(<r a="1">#{content}</r>)).contents.first(1))
+      assert_equal([[kind, 2]], parse(%(<r\na="1">#{content}</r>)).contents.first(1))
+    end
+    assert_equal([[:doctype, 2]], parse(%(<?xml version="1.0"?>\n<!DOCTYPE\nr>\n<r/>), :skip_white).contents.first(1))
+  end
+
+  def test_error_in_text_that_starts_with_a_newline
+    assert_equal([2], parse("<r>\n&bad;</r>").errors.map(&:first))
+  end
+
   private
 
-  def parse(xml)
+  def parse(xml, skip = :skip_none)
     chunks = xml.scan(/.{1,3}/m)
     io = Object.new
     io.define_singleton_method(:readpartial) { |_max| chunks.shift || raise(EOFError) }
     found = [xml, StringIO.new(xml), io].map do |input|
       handler = Lines.new
-      Ox.sax_parse(handler, input)
+      Ox.sax_parse(handler, input, skip: skip, convert_special: true, smart: false, symbolize: true)
       handler
     end
-    found.each { |f| assert_equal([found[0].lines, found[0].errors], [f.lines, f.errors]) }
+    found.each { |f| assert_equal([found[0].lines, found[0].contents, found[0].errors], [f.lines, f.contents, f.errors]) }
     found[0]
   end
 end
