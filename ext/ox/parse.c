@@ -458,17 +458,18 @@ CLEANUP:
     }
 }
 
-// Skips the rest of a comment inside a DOCTYPE, after its "<!--". Quotes and
-// brackets mean nothing in a comment, so they must not start a delimited scan.
-static void skip_doctype_comment(PInfo pi) {
-    while (!('-' == pi->s[0] && '-' == pi->s[1] && '>' == pi->s[2])) {
-        if ('\0' == *pi->s) {
-            set_error(&pi->err, "invalid format, doctype not terminated", pi->str, pi->s);
-            return;
-        }
-        pi->s++;
+// Skips the rest of a comment or an instruction inside a DOCTYPE, to after its
+// "-->" or "?>". Quotes and brackets mean nothing in them, so they must not start
+// a delimited scan.
+static void skip_doctype_past(PInfo pi, const char *term) {
+    char *end = strstr(pi->s, term);
+
+    if (NULL == end) {
+        pi->s += strlen(pi->s);
+        set_error(&pi->err, "invalid format, doctype not terminated", pi->str, pi->s);
+        return;
     }
-    pi->s += 3;
+    pi->s = end + strlen(term);
 }
 
 // Nested '[' and '<' in a DOCTYPE recurse; cap the depth so a small Fiber
@@ -512,7 +513,10 @@ static void read_delimited(PInfo pi, char end, int depth) {
             case '<':
                 if ('!' == pi->s[0] && '-' == pi->s[1] && '-' == pi->s[2]) {
                     pi->s += 3;
-                    skip_doctype_comment(pi);
+                    skip_doctype_past(pi, "-->");
+                } else if ('?' == *pi->s) {
+                    pi->s++;
+                    skip_doctype_past(pi, "?>");
                 } else {
                     read_delimited(pi, '>', depth + 1);
                 }
