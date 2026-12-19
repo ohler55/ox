@@ -574,42 +574,56 @@ static void unterm_span_set(Buf buf, UntermSpan span, int64_t start) {
     span->end   = buf_offset(buf);
 }
 
+// Reads to after the next "?>", with prev being the last character read. Returns
+// false if there is none. The caller protects the buffer.
+static bool find_instruct_end(SaxDrive dr, char prev) {
+    Buf     buf   = &dr->buf;
+    int64_t start = buf_offset(buf);
+    char    c;
+
+    // An earlier one scanned past this start without a "?>".
+    if (dr->instruct_span.start <= start && start < dr->instruct_span.end) {
+        return false;
+    }
+    while ('\0' != (c = buf_get(buf))) {
+        if ('>' == c && '?' == prev) {
+            return true;
+        }
+        prev = c;
+    }
+    unterm_span_set(buf, &dr->instruct_span, start);
+
+    return false;
+}
+
 // Skips the rest of an instruction whose content was cut off, to after its "?>".
 // If there is none, the parser goes on from where the content was cut off, with
 // prev if that was read but not reported. Returns the next character.
 static char skip_instruction(SaxDrive dr, char prev, bool reported) {
-    Buf             buf   = &dr->buf;
-    struct _checkPt cp    = CHECK_PT_INIT;
-    int64_t         start = buf_offset(buf);
-    char            first = prev;
-    char            c;
+    Buf             buf = &dr->buf;
+    struct _checkPt cp  = CHECK_PT_INIT;
 
     buf_protect(buf);
     buf_checkpoint(buf, &cp);
-    // Unless an earlier one scanned past this start without a "?>".
-    if (start < dr->instruct_span.start || dr->instruct_span.end <= start) {
-        while ('\0' != (c = buf_get(buf))) {
-            if ('>' == c && '?' == prev) {
-                return buf_get(buf);
-            }
-            prev = c;
-        }
-        unterm_span_set(buf, &dr->instruct_span, start);
+    if (find_instruct_end(dr, prev)) {
+        return buf_get(buf);
     }
     buf_checkback(buf, &cp);
     ox_sax_drive_error(dr, NO_TERM "instruction not terminated");
-    if (reported || '\0' == first) {
+    if (reported || '\0' == prev) {
         return buf_get(buf);
     }
     // read_name_token() may have ended a name here.
-    *(buf->tail - 1) = first;
+    *(buf->tail - 1) = prev;
 
-    return first;
+    return prev;
 }
 
-// Why read_attrs() set dr->err.
+// Why read_attrs() set dr->err. needs_content() sets ERR_NOT_ATTRS, as read_attrs()
+// does not see that itself.
 #define ERR_NO_VALUE 1
 #define ERR_NOT_CLOSED 2
+#define ERR_NOT_ATTRS 3
 
 // The next character for needs_content(), or '\0' once end is reached.
 static char ahead_get(Buf buf, int64_t end) {
@@ -642,14 +656,15 @@ static bool is_target_name(const char *s) {
     return '\0' == *s;
 }
 
-// After a '>' in an instruction in HTML. It is the end, unless a "?>" comes
-// before the next tag. A '<' starts a tag only with one of these after it.
-static bool html_instruct_end(Buf buf) {
-    char prev = '\0';
+// After a '>' in an instruction in HTML, or a '?' without one, with prev being
+// the last character read. It is the end, unless a "?>" comes before the next
+// tag. A '<' starts a tag only with one of these after it. Code can have tags in
+// it, so then only the next instruction counts.
+static bool html_instruct_end(Buf buf, char prev, bool code) {
     char c;
 
     while ('\0' != (c = buf_get(buf))) {
-        if ('<' == prev && (is_letter(c) || '/' == c || '!' == c || '?' == c)) {
+        if ('<' == prev && ('?' == c || (!code && (is_letter(c) || '/' == c || '!' == c)))) {
             return true;
         }
         if ('>' == c && '?' == prev) {
@@ -660,24 +675,39 @@ static bool html_instruct_end(Buf buf) {
     return true;
 }
 
+// After the same characters, whether the content goes on to a "?>". If names is
+// true, it had only names that HTML attributes have.
+static bool is_text(SaxDrive dr, char prev, bool names) {
+    Buf buf = &dr->buf;
+
+    if (NULL == dr->options.hints ? find_instruct_end(dr, prev) : !html_instruct_end(buf, prev, !names)) {
+        return true;
+    }
+    // An empty read ends the search too, but more can follow.
+    return buf->read_end < buf->tail;
+}
+
 // Reads ahead as read_attrs() does, to see if it will set dr->err, which takes a
 // name without a '=' or a value that is not closed. Also true if the content is
 // too long, for read_content() to report, or if a read came up empty, as
 // read_attrs() may get more.
 //
+// A '>' in a value without quotes, or a '?' without a '>' after it, is not the
+// end if the content goes on to a "?>". It is text then, like <?php $a = $b->c; ?>.
+// If not, the parser goes on from there.
+//
 // HTML ends an instruction at the first '>', and Word writes ones like
 // <?xml:namespace prefix = o />. If html is true, it stays true for one that has
 // only attributes before a '>' or "/>". Others, like a PHP tag, can have a '>'
 // inside and still end at the "?>".
-static bool needs_content(SaxDrive dr, char c, int64_t max, bool *html) {
-    Buf     buf = &dr->buf;
-    int64_t end = buf_offset(buf) + max;
-    bool    gt  = *html;
+static bool needs_content(SaxDrive dr, char c, int64_t end, bool is_xml, bool *html) {
+    Buf  buf = &dr->buf;
+    bool gt  = *html;
 
     *html = false;
     while ('?' != (c = ahead_non_white(buf, c, end))) {
         if (gt && ('>' == c || ('/' == c && '>' == ahead_get(buf, end)))) {
-            *html = html_instruct_end(buf);
+            *html = html_instruct_end(buf, '\0', false);
             return !*html;
         }
         // strchr() also finds the '\0'.
@@ -701,14 +731,22 @@ static bool needs_content(SaxDrive dr, char c, int64_t max, bool *html) {
             }
             c = ahead_get(buf, end);
         } else if ('\0' != c) {
+            char prev = c;
+
             // read_quoted_value() takes the first character whatever it is.
             gt = gt && '>' != c && '?' != c;
             while (NULL == strchr(" \t\n\r>?", c = ahead_get(buf, end))) {
+                prev = c;
             }
             if ('>' == c) {
                 bool full = end <= buf_offset(buf);
+                bool text = '?' == prev || ((gt || !is_xml) && is_text(dr, c, gt));
 
-                *html = gt && html_instruct_end(buf);
+                if (text && !is_xml) {
+                    dr->err = ERR_NOT_ATTRS;
+                    return true;
+                }
+                *html = gt && !text;
                 return full && !*html;
             }
         }
@@ -716,7 +754,19 @@ static bool needs_content(SaxDrive dr, char c, int64_t max, bool *html) {
             return true;
         }
     }
-    return '\0' == ahead_get(buf, end);
+    if ('\0' == (c = ahead_get(buf, end))) {
+        return true;
+    }
+    c = ahead_non_white(buf, c, end);
+    if ('\0' == c && end <= buf_offset(buf)) {
+        return true;
+    }
+    if (is_xml || '>' == c || !is_text(dr, c, gt)) {
+        return false;
+    }
+    dr->err = ERR_NOT_ATTRS;
+
+    return true;
 }
 
 /* Entered after the "<?" sequence. Ready to read the rest.
@@ -734,6 +784,7 @@ static char read_instruction(SaxDrive dr) {
     char      last  = '\0';
     bool      ended = true;
     bool      html  = false;
+    bool      cut   = false;
     bool      named;
     off_t     end_pos;
     off_t     end_line;
@@ -751,17 +802,19 @@ static char read_instruction(SaxDrive dr) {
     pos  = dr->buf.pos;
     line = dr->buf.line;
     col  = dr->buf.col;
-    // The content is used only if read_attrs() sets dr->err, which it never does
-    // without white space after the target.
+    // The content is used only if dr->err is set, which it never is without white
+    // space after the target.
     *content = '\0';
+    dr->err  = 0;
     if ('?' == c) {
         // Take an empty read here, or it looks like the end of the input below.
         buf_get(&dr->buf);
     } else if (is_white(c)) {
         html = named && NULL != dr->options.hints;
-        if (needs_content(dr, c, sizeof(content) - 1, &html)) {
+        if (needs_content(dr, c, buf_offset(&dr->buf) + sizeof(content) - 1, is_xml, &html)) {
             buf_reset(&dr->buf);
             ended = read_content(dr, content, sizeof(content) - 1, &last);
+            cut   = 0 == dr->err && (ptrdiff_t)sizeof(content) <= dr->buf.tail - dr->buf.pro;
         }
     }
     // read_attrs() can slide the buffer contents toward head to make room, and
@@ -771,8 +824,15 @@ static char read_instruction(SaxDrive dr) {
     end_line = dr->buf.line;
     end_col  = dr->buf.col;
     buf_reset(&dr->buf);
-    dr->err = 0;
-    c       = html ? read_attrs(dr, c, '>', '/', is_xml, 1, NULL) : read_attrs(dr, c, '?', '?', is_xml, 1, NULL);
+    if (cut) {
+        // needs_content() may have stopped at the limit. Look again without one, now
+        // that read_content() has reported content that is too large.
+        bool names = named && NULL != dr->options.hints;
+
+        needs_content(dr, c, INT64_MAX, is_xml, &names);
+        buf_reset(&dr->buf);
+    }
+    c = html ? read_attrs(dr, c, '>', '/', is_xml, 1, NULL) : read_attrs(dr, c, '?', '?', is_xml, 1, NULL);
     dr->attrs_done(dr->handler);
     if (dr->err) {
         if (is_xml && ERR_NOT_CLOSED == dr->err) {
@@ -1632,7 +1692,7 @@ static char read_attrs(SaxDrive dr, char c, char termc, char term2, int is_xml, 
             col        = dr->buf.col + 1;
             c          = read_quoted_value(dr, '?' == termc);
             attr_value = dr->buf.str;
-            if (eq_req && ERR_NOT_CLOSED == dr->err) {
+            if (eq_req && (ERR_NO_VALUE == dr->err || ERR_NOT_CLOSED == dr->err)) {
                 return c;
             }
 
@@ -1748,6 +1808,10 @@ static char read_quoted_value(SaxDrive dr, bool inst) {
         return c;
     }
     while ('\0' != (c = buf_get(&dr->buf))) {
+        if (inst && '>' == c && ERR_NOT_ATTRS == dr->err) {
+            dr->err = ERR_NO_VALUE;
+            return c;
+        }
         switch (c) {
         case ' ':
             // case '/':

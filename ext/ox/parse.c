@@ -362,6 +362,7 @@ static void read_instruction(PInfo pi) {
     char             *cend;
     size_t            size;
     bool              attrs_ok = true;
+    bool              can_be_text;
 
     *content = '\0';
     attr_stack_init(&attrs);
@@ -396,6 +397,8 @@ DONE:
     next_non_white(pi);
     c    = *pi->s;
     *end = '\0';  // terminate name
+    // Ox uses the attributes of these two. Text needs white space before it.
+    can_be_text = ('?' != *content_ptr && 0 != strcmp("xml", target) && 0 != strcmp("ox", target));
     if ('?' != c) {
         while ('?' != c) {
             pi->last = 0;
@@ -429,6 +432,10 @@ DONE:
                 attrs_ok = false;
                 break;
             }
+            if (can_be_text && StrictEffort == pi->options->effort && '"' != *pi->s && '\'' != *pi->s) {
+                attrs_ok = false;
+                break;
+            }
             if (0 == (attr_value = read_quoted_value(pi))) {
                 goto CLEANUP;
             }
@@ -445,6 +452,9 @@ DONE:
         }
     } else {
         pi->s++;
+    }
+    if (can_be_text && '>' != *pi->s) {
+        attrs_ok = false;
     }
     if (attrs_ok) {
         if ('>' != *pi->s++) {
