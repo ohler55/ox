@@ -98,4 +98,35 @@ class MultiRootTest < ::Test::Unit::TestCase
     Ox.load(XML, mode: :generic) { |x| got << x }
     assert_equal(%w[a b], got.map(&:name))
   end
+
+  # The first Hash has a key and no value, so it is still open.
+  def test_block_in_object_mode_keeps_an_open_hash
+    got = []
+    Ox.load('<h i="1"><i>1</i></h><i>2</i><p i="1"/>', mode: :object) { |x| got << x }
+    assert_equal([1, 2, {1 => 2}], got)
+  end
+
+  # A declaration starts a document, and the block gets that each time.
+  def test_block_with_a_declaration_gets_one_document
+    got = []
+    Ox.load(%(<?xml version="1.0"?><a/><b/>), mode: :generic) { |x| got << x }
+    assert_equal([Ox::Document], got.map(&:class).uniq)
+    assert_equal(%w[a b], got.last.nodes.map(&:value))
+    assert_same(got.first, got.last)
+  end
+
+  # Ox.parse and Ox.parse_obj do not follow the default mode.
+  def test_block_of_parse_and_parse_obj_with_a_hash_default_mode
+    defaults = Ox.default_options
+    %i[hash hash_no_attrs].each do |mode|
+      Ox.default_options = {mode: mode}
+      doc = Ox.parse(%(<?xml version="1.0"?><a/><b/>)) { |_| nil }
+      assert_equal(%w[a b], doc.nodes.map(&:value), mode)
+      got = []
+      Ox.parse_obj('<h i="1"><i>1</i></h><i>2</i><p i="1"/>') { |x| got << x }
+      assert_equal([1, 2, {1 => 2}], got, mode)
+    end
+  ensure
+    Ox.default_options = defaults
+  end
 end
