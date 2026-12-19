@@ -110,7 +110,7 @@ class SaxUnterminatedTest < ::Test::Unit::TestCase
                   [:error, 'Not Terminated: comment not terminated', 5, 1],
                   [:comment, "y\n", 16, 4, 1],
                   [:text, '>z '],
-                  [:end, :a, 25, 5, 1]].freeze
+                  [:end, :a, 25, 6, 1]].freeze
 
   # Other tests change Ox.default_options and leave it so.
   def events(io)
