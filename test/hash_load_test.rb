@@ -68,11 +68,11 @@ class HashLoadTest < ::Test::Unit::TestCase
   # for a comment.
   def test_block_gets_each_top_level_element_alone
     xml = %(<?xml version="1.0"?>\n<a>1</a><!-- c --><a>2</a>\n<b><c/></b><!-- d -->)
-    %i[hash hash_no_attrs].each do |mode|
+    %i[hash hash_no_attrs].product([true, false]).each do |mode, cdata|
       got = []
-      last = Ox.load(xml, mode: mode) { |h| got << h }
-      assert_equal([{a: '1'}, {a: '2'}, {b: {c: nil}}], got, mode)
-      assert_same(got.last, last, mode)
+      last = Ox.load(xml, mode: mode, with_cdata: cdata) { |h| got << h }
+      assert_equal([{a: '1'}, {a: '2'}, {b: {c: nil}}], got, [mode, cdata])
+      assert_same(got.last, last, [mode, cdata])
     end
   end
 

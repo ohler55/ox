@@ -114,4 +114,19 @@ class MultiRootTest < ::Test::Unit::TestCase
     assert_equal(%w[a b], got.last.nodes.map(&:value))
     assert_same(got.first, got.last)
   end
+
+  # Ox.parse and Ox.parse_obj do not follow the default mode.
+  def test_block_of_parse_and_parse_obj_with_a_hash_default_mode
+    defaults = Ox.default_options
+    %i[hash hash_no_attrs].each do |mode|
+      Ox.default_options = {mode: mode}
+      doc = Ox.parse(%(<?xml version="1.0"?><a/><b/>)) { |_| nil }
+      assert_equal(%w[a b], doc.nodes.map(&:value), mode)
+      got = []
+      Ox.parse_obj('<h i="1"><i>1</i></h><i>2</i><p i="1"/>') { |x| got << x }
+      assert_equal([1, 2, {1 => 2}], got, mode)
+    end
+  ensure
+    Ox.default_options = defaults
+  end
 end

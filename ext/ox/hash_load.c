@@ -268,6 +268,10 @@ static void finish(PInfo pi) {
         st_free_table(pi->marked);
         pi->marked = NULL;
     }
+    // The block gets the top Hash, so the next element must not go into it.
+    if (!helper_stack_empty(&pi->helpers)) {
+        helper_stack_pop(&pi->helpers);
+    }
 }
 
 static void set_encoding_from_instruct(PInfo pi, Attr attrs) {
@@ -318,7 +322,7 @@ struct _parseCallbacks _ox_hash_no_attrs_callbacks = {
     add_text,
     add_element_no_attrs,
     end_element_no_attrs,
-    NULL,
+    finish,
 };
 
 ParseCallbacks ox_hash_no_attrs_callbacks = &_ox_hash_no_attrs_callbacks;
@@ -331,7 +335,7 @@ struct _parseCallbacks _ox_hash_no_attrs_cdata_callbacks = {
     add_text,
     add_element_no_attrs,
     end_element_no_attrs,
-    NULL,
+    finish,
 };
 
 ParseCallbacks ox_hash_no_attrs_cdata_callbacks = &_ox_hash_no_attrs_cdata_callbacks;
