@@ -20,7 +20,7 @@ class InstructionUnterminatedTest < ::Test::Unit::TestCase
   # Was an out-of-bounds read under ASan.
   def test_question_mark_at_end_does_not_overread
     ['<?x a="?>"?', "<?x a='?>'?"].each { |xml| assert_raise(Ox::ParseError, xml) { Ox.parse(xml) } }
-    ['<?xml version="?>"?', '<?x a="1"? ?>'].each do |xml|
+    ['<?xml version="?>"?', '<?xml version="1.0"? ?>'].each do |xml|
       e = assert_raise(Ox::ParseError, xml) { Ox.parse(xml) }
       assert_match(/processing instruction not terminated/, e.message)
     end
