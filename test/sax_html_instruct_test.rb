@@ -77,6 +77,10 @@ class SaxHtmlInstructTest < ::Test::Unit::TestCase
       '<?php if($a = b() > 0) { ?>' => ['<?php', 'if($a=b()', 'if($a = b() > 0) { ', '?>'],
       '<?php if($a = b() > 0) echo "<b>" ?>' => ['<?php', 'if($a=b()', 'if($a = b() > 0) echo "<b>" ', '?>'],
       %q(<?php echo'class="a">' ?>) => ['<?php', "echo'class=a", %q(echo'class="a">' ), '?>'],
+      '<? $a = $b > 1; echo "<b>" ?>' => ['<?$a', '=$b', '= $b > 1; echo "<b>" ', '?>'],
+      '<? $a > 1 and f("<b>") ?>' => ['<?$a', '> 1 and f("<b>") ', '?>'],
+      '<?1 > 0 and f("<b>") ?>' => ['<?1', '> 0 and f("<b>") ', '?>'],
+      '<?python a = b > 0 and c < 1 ?>' => ['<?python', 'a=b', 'a = b > 0 and c < 1 ', '?>'],
       '<?python a = b > 0 ?>' => ['<?python', 'a=b', 'a = b > 0 ', '?>'],
       '<?note a="1" /> b ?>' => ['<?note', 'a=1', 'a="1" /> b ', '?>'],
       '<?note a="1" b > c ?>' => ['<?note', 'a=1', 'a="1" b > c ', '?>'],
@@ -90,6 +94,14 @@ class SaxHtmlInstructTest < ::Test::Unit::TestCase
     end
   end
 
+  # The "?>" or the next tag can be far away.
+  def test_long_text_after_the_gt
+    content = "a=\"1\" >#{'x' * 4087}"
+    assert_equal([:html, '<?note', 'a=1', content, '?>', :p, 'a'], html("<?note #{content}?><p>a</p>").events)
+    text = 'x' * 5000
+    assert_equal([:html, '<?note', 'a=1', '?>', text, :p, 'a'], html("<?note a=\"1\" />#{text}<p>a</p>").events)
+  end
+
   # The '>' is taken as the value, so this has to stay an error.
   def test_no_value
     assert_not_equal([], html('<?note a=><p>a</p>').errors.grep(/terminated/))
@@ -100,6 +112,7 @@ class SaxHtmlInstructTest < ::Test::Unit::TestCase
     assert_equal([:r, '<?pi', 'a=1', 'a="1"/><p>a</p>', '?>', :b], parse(format(xml, 'r', 'r'), :sax_parse).events)
     assert_equal([:html, '<?pi', 'a=1', 'a="1"/><p>a</p>', '?>', :b], parse(format(xml, 'html', 'html'), :sax_parse).events)
     assert_equal([:html, '<?pi', 'a=1', '?>', :p, 'a', '?>', :b], parse(format(xml, 'html', 'html'), :sax_parse, smart: true).events)
+    assert_equal([:r, '<?pi', 'a=1', 'a="1"/><p>a</p>', '?>', :b], parse(format(xml, 'r', 'r'), :sax_parse, smart: true).events)
   end
 
   private

@@ -623,18 +623,35 @@ static char ahead_non_white(Buf buf, char c, int64_t end) {
     return c;
 }
 
-static bool is_attr_name_char(char c) {
-    return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') || '_' == c || '-' == c ||
-           '.' == c || ':' == c;
+static bool is_letter(char c) {
+    return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z');
+}
+
+static bool is_name_char(char c) {
+    return is_letter(c) || ('0' <= c && c <= '9') || '_' == c || '-' == c || '.' == c || ':' == c;
+}
+
+// The target of a short PHP tag like <? $a > 1 ?> is code and not a name.
+static bool is_target_name(const char *s) {
+    if (!is_letter(*s)) {
+        return false;
+    }
+    while (is_name_char(*s)) {
+        s++;
+    }
+    return '\0' == *s;
 }
 
 // After a '>' in an instruction in HTML. It is the end, unless a "?>" comes
-// before the next '<'.
-static bool html_instruct_end(Buf buf, int64_t end) {
+// before the next tag. A '<' starts a tag only with one of these after it.
+static bool html_instruct_end(Buf buf) {
     char prev = '\0';
     char c;
 
-    while ('\0' != (c = ahead_get(buf, end)) && '<' != c) {
+    while ('\0' != (c = buf_get(buf))) {
+        if ('<' == prev && (is_letter(c) || '/' == c || '!' == c || '?' == c)) {
+            return true;
+        }
         if ('>' == c && '?' == prev) {
             return false;
         }
@@ -660,12 +677,12 @@ static bool needs_content(SaxDrive dr, char c, int64_t max, bool *html) {
     *html = false;
     while ('?' != (c = ahead_non_white(buf, c, end))) {
         if (gt && ('>' == c || ('/' == c && '>' == ahead_get(buf, end)))) {
-            *html = html_instruct_end(buf, end);
+            *html = html_instruct_end(buf);
             return !*html;
         }
         // strchr() also finds the '\0'.
         while (NULL == strchr(" \t\f\n\r?=/><", c)) {
-            gt = gt && is_attr_name_char(c);
+            gt = gt && is_name_char(c);
             c  = ahead_get(buf, end);
         }
         if ('=' != ahead_non_white(buf, c, end)) {
@@ -691,7 +708,7 @@ static bool needs_content(SaxDrive dr, char c, int64_t max, bool *html) {
             if ('>' == c) {
                 bool full = end <= buf_offset(buf);
 
-                *html = gt && html_instruct_end(buf, end);
+                *html = gt && html_instruct_end(buf);
                 return full && !*html;
             }
         }
@@ -717,6 +734,7 @@ static char read_instruction(SaxDrive dr) {
     char      last  = '\0';
     bool      ended = true;
     bool      html  = false;
+    bool      named;
     off_t     end_pos;
     off_t     end_line;
     off_t     end_col;
@@ -727,6 +745,7 @@ static char read_instruction(SaxDrive dr) {
     }
     is_xml = (0 == (dr->options.smart ? strcasecmp("xml", dr->buf.str) : strcmp("xml", dr->buf.str)));
 
+    named  = is_target_name(dr->buf.str);
     target = dr->instruct(dr, dr->buf.str, pos, line, col);
     buf_protect(&dr->buf);
     pos  = dr->buf.pos;
@@ -739,7 +758,7 @@ static char read_instruction(SaxDrive dr) {
         // Take an empty read here, or it looks like the end of the input below.
         buf_get(&dr->buf);
     } else if (is_white(c)) {
-        html = (NULL != dr->options.hints);
+        html = named && NULL != dr->options.hints;
         if (needs_content(dr, c, sizeof(content) - 1, &html)) {
             buf_reset(&dr->buf);
             ended = read_content(dr, content, sizeof(content) - 1, &last);
