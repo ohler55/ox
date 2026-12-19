@@ -135,11 +135,11 @@ class SaxUnterminatedTest < ::Test::Unit::TestCase
     assert_equal(ACROSS_LINES, events("<a>\n<!--x\n<b/>\n<!--y\n>z\n</a>"))
   end
 
-  # The bad attribute sends the instruction back to be read as text, and the
-  # value it was converted to put a "-->" where the first scan saw none. The
-  # positions that follow are off, a separate bug, so only comments are compared.
+  # The bad attribute sends the instruction back to be read as text, from where
+  # its content got too long. The value it was converted to put a "-->" there,
+  # where the first scan saw none.
   def test_instruction_read_again_as_text
-    assert_equal(['', '<'], comments('<a><!--<?x a="?><!--<&#45;&#45;&gt;" b ?></a>'))
+    assert_equal(['', '<'], comments("<a><!--<?x a=\"#{'y' * 4200}<!--<&#45;&#45;&gt;\" b ?></a>"))
   end
 
   # An empty read is not the end, so the rest still ends the second comment.

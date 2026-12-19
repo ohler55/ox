@@ -329,6 +329,26 @@ ox_parse(char *xml, size_t len, ParseCallbacks pcb, char **endp, Options options
     return rb_ensure(ox_parse_body, (VALUE)&ctx, ox_parse_ensure, (VALUE)&ctx);
 }
 
+// Whether the value at pi->s ends before end, the "?>" of the instruction. The
+// first "?>" ends it, even inside quotes.
+static bool value_ends(PInfo pi, const char *end) {
+    const char *s = pi->s;
+
+    if ('"' == *s || '\'' == *s) {
+        return NULL != memchr(s + 1, *s, end - s - 1);
+    }
+    if (StrictEffort == pi->options->effort || TolerantEffort == pi->options->effort) {
+        return true;
+    }
+    // read_quoted_value() reads to the next white space.
+    for (; s < end; s++) {
+        if (NULL != strchr(" \t\f\n\r", *s)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Entered after the "<?" sequence. Ready to read the rest.
 static void read_instruction(PInfo pi) {
     char              content[256];
@@ -400,6 +420,15 @@ DONE:
             *end = '\0';  // terminate name
             // read value
             next_non_white(pi);
+            if (!value_ends(pi, cend - 1)) {
+                // An XML declaration is not an instruction and has no text.
+                if (0 == strcmp("xml", target)) {
+                    set_error(&pi->err, "invalid format, processing instruction not terminated", pi->str, pi->s);
+                    goto CLEANUP;
+                }
+                attrs_ok = false;
+                break;
+            }
             if (0 == (attr_value = read_quoted_value(pi))) {
                 goto CLEANUP;
             }

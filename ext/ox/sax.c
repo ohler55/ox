@@ -585,6 +585,10 @@ static void unterm_spans_rewritten(SaxDrive dr, const char *from, const char *to
     }
 }
 
+// Why read_attrs() set dr->err.
+#define ERR_NO_VALUE 1
+#define ERR_NOT_CLOSED 2
+
 // The next character for needs_content(), or '\0' once end is reached.
 static char ahead_get(Buf buf, int64_t end) {
     return buf_offset(buf) < end ? buf_get(buf) : '\0';
@@ -598,8 +602,9 @@ static char ahead_non_white(Buf buf, char c, int64_t end) {
 }
 
 // Reads ahead as read_attrs() does, to see if it will set dr->err, which takes a
-// name without a '='. Also true if the content is too long, for read_content()
-// to report, or if a read came up empty, as read_attrs() may get more.
+// name without a '=' or a value that is not closed. Also true if the content is
+// too long, for read_content() to report, or if a read came up empty, as
+// read_attrs() may get more.
 static bool needs_content(SaxDrive dr, char c, int64_t max) {
     Buf     buf = &dr->buf;
     int64_t end = buf_offset(buf) + max;
@@ -615,12 +620,15 @@ static bool needs_content(SaxDrive dr, char c, int64_t max) {
         c = ahead_non_white(buf, ahead_get(buf, end), end);
         if ('"' == c || '\'' == c) {
             char term = c;
+            char prev = '\0';
 
-            while (term != (c = ahead_get(buf, end)) && '\0' != c) {
+            while (term != (c = ahead_get(buf, end))) {
+                if ('\0' == c || ('>' == c && '?' == prev)) {
+                    return true;
+                }
+                prev = c;
             }
-            if ('\0' != c) {
-                c = ahead_get(buf, end);
-            }
+            c = ahead_get(buf, end);
         } else if ('\0' != c) {
             while (NULL == strchr(" \t\n\r>?", c = ahead_get(buf, end))) {
             }
@@ -646,6 +654,9 @@ static char read_instruction(SaxDrive dr) {
     off_t     pos  = dr->buf.pos - 1;
     off_t     line = dr->buf.line;
     off_t     col  = dr->buf.col - 1;
+    off_t     end_pos;
+    off_t     end_line;
+    off_t     end_col;
 
     buf_protect(&dr->buf);
     if ('\0' == (c = read_name_token(dr))) {
@@ -670,13 +681,19 @@ static char read_instruction(SaxDrive dr) {
     }
     // read_attrs() can slide the buffer contents toward head to make room, and
     // pro moves with them, so keep the position relative to pro.
-    coff = dr->buf.tail - dr->buf.pro;
+    coff     = dr->buf.tail - dr->buf.pro;
+    end_pos  = dr->buf.pos;
+    end_line = dr->buf.line;
+    end_col  = dr->buf.col;
     buf_reset(&dr->buf);
     dr->err = 0;
     c       = read_attrs(dr, c, '?', '?', is_xml, 1, NULL);
     dr->attrs_done(dr->handler);
     if (dr->err) {
-        if (dr->has_text) {
+        if (is_xml && ERR_NOT_CLOSED == dr->err) {
+            // An XML declaration is not an instruction and has no text.
+            ox_sax_drive_error(dr, NO_TERM "quoted value not terminated");
+        } else if (dr->has_text) {
             VALUE args[1];
 
             if (dr->options.convert_special) {
@@ -691,9 +708,16 @@ static char read_instruction(SaxDrive dr) {
             dr->set_col(dr->handler, col);
             rb_funcall2(dr->handler, ox_text_id, 1, args);
         }
-        unterm_spans_rewritten(dr, dr->buf.pro + coff, dr->buf.tail);
-        dr->buf.tail = dr->buf.pro + coff;
-        c            = buf_get(&dr->buf);
+        // A value that is not closed was read to the "?>", so stay there if the
+        // content ends elsewhere, as when it is too long.
+        if (ERR_NOT_CLOSED != dr->err || dr->buf.tail == dr->buf.pro + coff) {
+            unterm_spans_rewritten(dr, dr->buf.pro + coff, dr->buf.tail);
+            dr->buf.tail = dr->buf.pro + coff;
+            dr->buf.pos  = end_pos;
+            dr->buf.line = end_line;
+            dr->buf.col  = end_col;
+        }
+        c = buf_get(&dr->buf);
     } else {
         pos  = dr->buf.pos;
         line = dr->buf.line;
@@ -1468,7 +1492,7 @@ static char read_attrs(SaxDrive dr, char c, char termc, char term2, int is_xml, 
         if ('=' != c) {
             // TBD allow in smart mode
             if (eq_req) {
-                dr->err = 1;
+                dr->err = ERR_NO_VALUE;
                 return c;
             } else {
                 ox_sax_drive_error(dr, WRONG_CHAR "no attribute value");
@@ -1480,6 +1504,9 @@ static char read_attrs(SaxDrive dr, char c, char termc, char term2, int is_xml, 
             col        = dr->buf.col + 1;
             c          = read_quoted_value(dr, '?' == termc);
             attr_value = dr->buf.str;
+            if (eq_req && ERR_NOT_CLOSED == dr->err) {
+                return c;
+            }
 
             if (is_encoding) {
                 dr->encoding = ox_xml_encoding(dr->buf.str);
@@ -1563,6 +1590,7 @@ static char read_quoted_value(SaxDrive dr, bool inst) {
     }
     if ('"' == c || '\'' == c) {
         char term = c;
+        char prev = '\0';
 
         dr->buf.str = dr->buf.tail;
         while (term != (c = buf_get(&dr->buf))) {
@@ -1570,6 +1598,12 @@ static char read_quoted_value(SaxDrive dr, bool inst) {
                 ox_sax_drive_error(dr, NO_TERM "quoted value not terminated");
                 return '\0';
             }
+            // The first "?>" ends an instruction, even inside quotes.
+            if (inst && '>' == c && '?' == prev) {
+                dr->err = ERR_NOT_CLOSED;
+                return c;
+            }
+            prev = c;
         }
         // dr->buf.tail is one past quote char
         *(dr->buf.tail - 1) = '\0'; /* terminate value */
