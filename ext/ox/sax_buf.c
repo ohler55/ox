@@ -77,6 +77,11 @@ int ox_sax_buf_read(Buf buf) {
     int  err;
     long shift = 0;
 
+    // An IO can raise, or a terminal can wait for more, if it is read again after
+    // its end.
+    if (buf->eof) {
+        return -1;
+    }
     // if there is not much room to read into, shift or realloc a larger buffer.
     if (buf->head < buf->tail && 4096 > buf->end - buf->tail) {
         if (0 == buf->pro) {
@@ -116,7 +121,6 @@ int ox_sax_buf_read(Buf buf) {
             }
         }
     }
-    buf->eof       = false;
     err            = buf->read_func(buf);
     *buf->read_end = '\0';
 
