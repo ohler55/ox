@@ -124,6 +124,13 @@ class NameCharsTest < ::Test::Unit::TestCase
         assert_equal("An element name can not start with '#{name[0]}'.", e.message, where)
       end
     end
+    # A character that can not be in a name at all is reported first.
+    { "!a\0" => "'\\#x00' is not a valid XML character.", '?a b' => "'\\#x20' can not be used in an element name." }.each do |name, message|
+      ELEMENT.each do |where, w|
+        e = assert_raise(Ox::SyntaxError, "#{where} #{name.inspect}") { w.call(name) }
+        assert_equal(message, e.message, where)
+      end
+    end
     ['!a', '?a'].each do |name|
       ATTRIBUTE.each { |where, w| assert_nothing_raised("#{where} #{name}") { w.call(name) } }
     end

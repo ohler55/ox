@@ -52,7 +52,7 @@ inline static void check_name_chars(const char *str, size_t size, bool attr) {
     }
     // "<!" starts a comment, a CDATA section or a DOCTYPE, and "<?" starts an
     // instruction.
-    if (!attr && ('!' == *str || '?' == *str)) {
+    if (NULL == bad && !attr && ('!' == *str || '?' == *str)) {
         rb_raise(ox_syntax_error_class, "An element name can not start with '%c'.", *str);
     }
     if (NULL == bad) {
