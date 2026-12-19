@@ -61,8 +61,19 @@ class HashLoadTest < ::Test::Unit::TestCase
   def test_two_top_level_entities
     got = []
     Ox.load('<a x="1"/><b y="2"/>', mode: :hash) { |h| got << h }
-    assert_equal(2, got.size)
-    assert_equal({a: [{x: '1'}], b: [{y: '2'}]}, got.last)
+    assert_equal([{a: [{x: '1'}]}, {b: [{y: '2'}]}], got)
+  end
+
+  # The block got one Hash that grew with each element. It was also called again
+  # for a comment.
+  def test_block_gets_each_top_level_element_alone
+    xml = %(<?xml version="1.0"?>\n<a>1</a><!-- c --><a>2</a>\n<b><c/></b><!-- d -->)
+    %i[hash hash_no_attrs].each do |mode|
+      got = []
+      last = Ox.load(xml, mode: mode) { |h| got << h }
+      assert_equal([{a: '1'}, {a: '2'}, {b: {c: nil}}], got, mode)
+      assert_same(got.last, last, mode)
+    end
   end
 
   def test_many_top_level_entities

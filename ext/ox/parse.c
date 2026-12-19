@@ -242,8 +242,14 @@ static VALUE ox_parse_body(VALUE ctxv) {
             }
             rb_yield(pi->obj);
             // The entity went to the block on its own, so the next top level
-            // node must not pick it up as the start of a document. Modes that
-            // keep building on one object leave it on the stack.
+            // node must not pick it up as the start of a document. A prolog
+            // leaves its document on the stack, which keeps building on it. Hash
+            // mode leaves its Hash there, so take that off. Object mode can leave
+            // one there too, which it still needs, so the type is not enough.
+            if ((HashMode == pi->options->mode || HashNoAttrMode == pi->options->mode) &&
+                !helper_stack_empty(&pi->helpers)) {
+                helper_stack_pop(&pi->helpers);
+            }
             if (helper_stack_empty(&pi->helpers)) {
                 yielded = pi->obj;
                 pi->obj = Qnil;
