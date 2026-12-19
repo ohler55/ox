@@ -1235,24 +1235,28 @@ static char read_element_start(SaxDrive dr) {
         args[0] = name;
         rb_funcall2(dr->handler, ox_start_element_id, 1, args);
     }
-    if ('/' == c) {
-        closed = true;
-    } else if ('>' == c) {
-        closed = false;
-    } else {
-        buf_protect(&dr->buf);
-        c = read_attrs(dr, c, '/', '>', 0, 0, h);
-        if (is_white(c)) {
-            c = buf_next_non_white(&dr->buf);
+    // read_name_token() wrote a '\0' over c, and read_attrs() can read it again.
+    *(dr->buf.tail - 1) = c;
+
+    closed = false;
+    while ('>' != c && '<' != c && '\0' != c) {
+        if ('/' != c) {
+            buf_protect(&dr->buf);
+            c = read_attrs(dr, c, '/', '>', 0, 0, h);
+            continue;
         }
-        closed = ('/' == c);
+        c = buf_next_non_white(&dr->buf);
+        // HTML takes a '/' as white space if an attribute follows it. strchr() also
+        // finds the '\0'.
+        if (NULL == dr->options.hints || NULL != strchr("><=", c)) {
+            closed = true;
+            break;
+        }
     }
     if (0 >= dr->blocked && (NULL == h || ActiveOverlay == h->overlay || NestOverlay == h->overlay)) {
         dr->attrs_done(dr->handler);
     }
     if (closed) {
-        c = buf_next_non_white(&dr->buf);
-
         end_element_cb(dr, name, dr->buf.pos, dr->buf.line, dr->buf.col, h);
     } else if (stackless) {
         end_element_cb(dr, name, pos, line, col, h);
@@ -1265,8 +1269,9 @@ static char read_element_start(SaxDrive dr) {
             ox_sax_drive_error(dr, WRONG_CHAR "element not closed");
             return c;
         }
-        read_jump(dr, h);
-        return '<';
+        c = read_jump(dr, h);
+        // A NUL read from an IO is not the end.
+        return ('\0' == c && dr->buf.eof) ? '\0' : '<';
     } else {
         stack_push(&dr->stack, ename, nlen, name, h);
     }
@@ -1583,7 +1588,14 @@ static char read_attrs(SaxDrive dr, char c, char termc, char term2, int is_xml, 
     if (is_white(c)) {
         c = buf_next_non_white(&dr->buf);
     }
-    while (termc != c && term2 != c) {
+    // A '<' in a start tag means that its '>' is missing.
+    while (termc != c && term2 != c && ('<' != c || eq_req)) {
+        if ('?' == c) {
+            // It ends a name, so it can not start one.
+            ox_sax_drive_error(dr, WRONG_CHAR "attribute name expected");
+            c = buf_next_non_white(&dr->buf);
+            continue;
+        }
         buf_backup(&dr->buf);
         if ('\0' == c) {
             ox_sax_drive_error(dr, NO_TERM "attributes not terminated");
@@ -1731,6 +1743,9 @@ static char read_quoted_value(SaxDrive dr, bool inst) {
     // TBD if smart or html then no error
     if (!(dr->options.smart && ox_hints_html() != dr->options.hints)) {
         ox_sax_drive_error(dr, WRONG_CHAR "attribute value not in quotes");
+    }
+    if ('\0' == c && dr->buf.eof) {
+        return c;
     }
     while ('\0' != (c = buf_get(&dr->buf))) {
         switch (c) {
