@@ -7,6 +7,7 @@
 $LOAD_PATH << File.join(File.dirname(__FILE__), '../lib')
 $LOAD_PATH << File.join(File.dirname(__FILE__), '../ext')
 
+require 'tempfile'
 require 'test/unit'
 require 'ox'
 
@@ -64,10 +65,24 @@ class SaxReadAfterEndTest < ::Test::Unit::TestCase
     end
   end
 
+  # A File is read by its descriptor, so text added in a callback shows a second read.
+  def test_file
+    Tempfile.create('ox') do |file|
+      file.write('<!DOCTYPE r')
+      file.close
+      handler = Events.new
+      handler.define_singleton_method(:error) do |*args|
+        super(*args)
+        File.write(file.path, '><r/>', mode: 'a')
+      end
+      File.open(file.path) { |io| parse(:sax_parse, io, handler) }
+      assert_equal(%i[error doctype], handler.events.map(&:first))
+    end
+  end
+
   private
 
-  def parse(method, input)
-    handler = Events.new
+  def parse(method, input, handler = Events.new)
     Ox.send(method, handler, input, convert_special: true, skip: :skip_none, symbolize: true)
     handler.events
   end
