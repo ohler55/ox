@@ -782,28 +782,35 @@ static VALUE builder_instruct(int argc, VALUE *argv, VALUE self) {
         append_sym_str(b, *argv);
         if (1 < argc && rb_cHash == rb_obj_class(argv[1])) {
             size_t len;
+            size_t xsize;
 
             if (Qnil != (v = rb_hash_lookup(argv[1], ox_version_sym))) {
                 if (rb_cString != rb_obj_class(v)) {
                     rb_raise(ox_parse_error_class, ":version must be a Symbol.\n");
                 }
-                len = (size_t)RSTRING_LEN(v);
+                len   = (size_t)RSTRING_LEN(v);
+                xsize = xml_str_len((const unsigned char *)StringValuePtr(v), len, xml_attr_chars);
                 buf_append_string(&b->buf, " version=\"", 10);
-                buf_append_string(&b->buf, StringValuePtr(v), len);
+                b->col += 10;
+                b->pos += 10;
+                append_string(b, StringValuePtr(v), len, xml_attr_chars, xsize, false);
                 buf_append(&b->buf, '"');
-                b->col += len + 11;
-                b->pos += len + 11;
+                b->col++;
+                b->pos++;
             }
             if (Qnil != (v = rb_hash_lookup(argv[1], ox_encoding_sym))) {
                 if (rb_cString != rb_obj_class(v)) {
                     rb_raise(ox_parse_error_class, ":encoding must be a Symbol.\n");
                 }
-                len = (size_t)RSTRING_LEN(v);
+                len   = (size_t)RSTRING_LEN(v);
+                xsize = xml_str_len((const unsigned char *)StringValuePtr(v), len, xml_attr_chars);
                 buf_append_string(&b->buf, " encoding=\"", 11);
-                buf_append_string(&b->buf, StringValuePtr(v), len);
+                b->col += 11;
+                b->pos += 11;
+                append_string(b, StringValuePtr(v), len, xml_attr_chars, xsize, false);
                 buf_append(&b->buf, '"');
-                b->col += len + 12;
-                b->pos += len + 12;
+                b->col++;
+                b->pos++;
                 strncpy(b->encoding, StringValuePtr(v), sizeof(b->encoding));
                 b->encoding[sizeof(b->encoding) - 1] = '\0';
             }
@@ -811,12 +818,15 @@ static VALUE builder_instruct(int argc, VALUE *argv, VALUE self) {
                 if (rb_cString != rb_obj_class(v)) {
                     rb_raise(ox_parse_error_class, ":standalone must be a Symbol.\n");
                 }
-                len = (size_t)RSTRING_LEN(v);
+                len   = (size_t)RSTRING_LEN(v);
+                xsize = xml_str_len((const unsigned char *)StringValuePtr(v), len, xml_attr_chars);
                 buf_append_string(&b->buf, " standalone=\"", 13);
-                buf_append_string(&b->buf, StringValuePtr(v), len);
+                b->col += 13;
+                b->pos += 13;
+                append_string(b, StringValuePtr(v), len, xml_attr_chars, xsize, false);
                 buf_append(&b->buf, '"');
-                b->col += len + 14;
-                b->pos += len + 14;
+                b->col++;
+                b->pos++;
             }
         }
         buf_append_string(&b->buf, "?>", 2);
