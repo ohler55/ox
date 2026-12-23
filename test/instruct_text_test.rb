@@ -141,6 +141,35 @@ class InstructTextTest < ::Test::Unit::TestCase
     end
   end
 
+  # The read ahead goes past the '>' in $u->name.
+  def test_sax_short_echo_tag_empty_reads_after_an_arrow
+    parts = ['<div><?= $u->name', '', ' <b/>', '', ' ?><p/></div>']
+    io = Object.new
+    io.define_singleton_method(:readpartial) { |max| parts.empty? ? raise(EOFError) : parts.shift[0, max] }
+    handler = Events.new
+    Ox.sax_html(handler, io, convert_special: true, skip: :skip_none, symbolize: true)
+    assert_equal(%i[div p], handler.elements)
+  end
+
+  # It stops at the "?>", so a slow IO does not hold back the text.
+  def test_sax_short_echo_tag_reads_no_further_than_its_end
+    parts = ['<div><?= $x ?>', '<p/>', '</div>']
+    left = nil
+    io = Object.new
+    io.define_singleton_method(:readpartial) { |max| parts.empty? ? raise(EOFError) : parts.shift[0, max] }
+    handler = Events.new
+    handler.define_singleton_method(:text) { |_value| left ||= parts.dup }
+    Ox.sax_html(handler, io, convert_special: true, skip: :skip_none, symbolize: true)
+    assert_equal(['<p/>', '</div>'], left)
+  end
+
+  # Without a '=' it is not an echo tag.
+  def test_sax_no_target_and_no_equals_sign
+    ['<div><?><p/></div>', '<div><?/x><p/></div>'].each do |html|
+      assert_equal(%i[div p], sax(html, :sax_html).elements, html)
+    end
+  end
+
   # A handler that raises stops the parse before the rest is read.
   def test_sax_short_echo_tag_too_large
     parts = ['<?=', *(['x' * 4096] * 100)]

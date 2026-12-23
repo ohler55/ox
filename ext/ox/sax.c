@@ -810,8 +810,8 @@ static char read_instruction(SaxDrive dr) {
     pos  = dr->buf.pos;
     line = dr->buf.line;
     col  = dr->buf.col;
-    // The content is used only if dr->err is set, which it never is without white
-    // space after the target.
+    // The content is used only if dr->err is set. Without white space after the
+    // target, only an echo tag sets it.
     *content = '\0';
     dr->err  = 0;
     if ('?' == c) {
