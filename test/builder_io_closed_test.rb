@@ -30,6 +30,23 @@ class BuilderIoClosedTest < ::Test::Unit::TestCase
     end
   end
 
+  # A wrapper can switch files in to_io, or raise there.
+  def test_to_io_is_not_called_without_a_need
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'o.xml')
+      File.open(path, 'w') do |file|
+        wrapper = Object.new
+        wrapper.define_singleton_method(:fileno) { file.fileno }
+        wrapper.define_singleton_method(:to_io) { raise('called') }
+        Ox::Builder.io(wrapper, indent: -1) do |b|
+          b.element('a')
+          b.text('x' * 20_000)
+        end
+      end
+      assert_equal("<a>#{'x' * 20_000}</a>", File.read(path))
+    end
+  end
+
   def test_close_after_a_close_that_could_not_write
     Dir.mktmpdir do |dir|
       io = File.open(File.join(dir, 'o.xml'), 'w')

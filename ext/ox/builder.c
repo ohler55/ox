@@ -32,8 +32,7 @@ static const rb_data_type_t ox_builder_type = {
     },
     0,
     0,
-    // io and buf.io are set only before the struct is wrapped, so no write needs
-    // a barrier.
+    // Only drain() sets buf.io after the struct is wrapped, with a barrier.
     RUBY_TYPED_WB_PROTECTED,
 };
 
@@ -57,6 +56,7 @@ typedef struct _builder {
     long            line;
     long            col;
     long            pos;
+    bool            finishing;  // the last close was cut off while it waited
 } *Builder;
 
 static VALUE      builder_class   = Qundef;
@@ -324,6 +324,27 @@ static void raise_if_io_lost(Builder b) {
     }
 }
 
+static VALUE no_io(VALUE obj, VALUE err) {
+    return Qnil;
+}
+
+// Writes what a full pipe or socket did not take before. Only an IO tells when
+// it is closed, and then another file can have its descriptor. So for any other
+// object, look for the IO in it, and drop the rest if there is none.
+static void drain(VALUE rb, Builder b) {
+    if (b->buf.blocked && Qnil == b->buf.io && Qnil != b->io) {
+        volatile VALUE io = rb_rescue2(rb_io_check_io, b->io, no_io, Qnil, rb_eStandardError, (VALUE)0);
+
+        if (Qnil == io) {
+            b->buf.err     = true;
+            b->buf.blocked = false;
+            return;
+        }
+        RB_OBJ_WRITE(rb, &b->buf.io, io);
+    }
+    buf_drain(&b->buf);
+}
+
 static void i_am_a_child(Builder b, bool is_text) {
     raise_if_io_lost(b);
     if (0 <= b->depth) {
@@ -383,6 +404,7 @@ static void init(Builder b, int fd, int indent) {
     b->pos       = 0;
 
     b->closed_pos = -1;
+    b->finishing  = false;
 }
 
 // The next open may reuse the descriptor, so neither another close nor a later
@@ -390,8 +412,9 @@ static void init(Builder b, int fd, int indent) {
 static void release_file(Builder b) {
     if (NULL != b->file) {
         fclose(b->file);
-        b->file       = NULL;
-        b->buf.closed = true;
+        b->file        = NULL;
+        b->buf.closed  = true;
+        b->buf.blocked = false;
     }
 }
 
@@ -484,29 +507,39 @@ static void pop(Builder b) {
     }
 }
 
-static void bclose(Builder b) {
+static void bclose(VALUE rb, Builder b) {
     if (b->buf.closed) {
         return;
     }
+    drain(rb, b);
     raise_if_io_lost(b);
     // Nothing was written since the last close, so only another newline is left,
     // as when a Builder.io block calls b.close and io.close before its own close.
     if (b->closed_pos == b->pos && Qnil != b->buf.io && 0 > buf_io_fd(b->buf.io)) {
         return;
     }
-    while (0 <= b->depth) {
-        pop(b);
+    // An exception can end the wait below. Then only what follows is left to do.
+    if (!b->finishing || b->closed_pos != b->pos) {
+        while (0 <= b->depth) {
+            pop(b);
+        }
+        if (0 <= b->indent) {
+            buf_append(&b->buf, '\n');
+        }
+        b->line++;
+        b->col = 1;
+        b->pos++;
     }
-    if (0 <= b->indent) {
-        buf_append(&b->buf, '\n');
+    b->finishing  = true;
+    b->closed_pos = b->pos;
+    if (0 != b->buf.fd && !b->buf.err && !b->buf.blocked) {
+        buf_flush(&b->buf);
     }
-    b->line++;
-    b->col = 1;
-    b->pos++;
-    buf_finish(&b->buf);
+    drain(rb, b);
+    buf_sync(&b->buf);
+    b->finishing = false;
     release_file(b);
     raise_if_io_lost(b);
-    b->closed_pos = b->pos;
 }
 
 static VALUE to_s(Builder b) {
@@ -572,7 +605,7 @@ static VALUE builder_new(int argc, VALUE *argv, VALUE self) {
         VALUE s;
 
         rb_yield(rb);
-        bclose(b);
+        bclose(rb, b);
         s = to_s(b);
         RB_GC_GUARD(rb);
 
@@ -586,7 +619,7 @@ static VALUE file_block(VALUE rb) {
 
     TypedData_Get_Struct(rb, struct _builder, &ox_builder_type, b);
     rb_yield(rb);
-    bclose(b);
+    bclose(rb, b);
     RB_GC_GUARD(rb);
 
     return Qnil;
@@ -686,6 +719,9 @@ static void flush_io(VALUE io) {
  * written, and the next call or close raises an IOError. Only an IO is checked,
  * not another object with a fileno such as a Tempfile.
  *
+ * When a nonblocking IO, such as a pipe or a socket, is full, the Builder keeps
+ * what it has not written, and the next call or close waits until it is written.
+ *
  * - +io+ (String) IO to write to
  * - +options+ - (Hash) formating options
  *   - +:indent+ (Fixnum) indentaion level, negative values excludes terminating newline
@@ -735,7 +771,7 @@ static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
 
     if (rb_block_given_p()) {
         rb_yield(rb);
-        bclose(b);
+        bclose(rb, b);
         RB_GC_GUARD(rb);
         return Qnil;
     }
@@ -753,6 +789,7 @@ static VALUE builder_instruct(int argc, VALUE *argv, VALUE self) {
     Builder b;
 
     TypedData_Get_Struct(self, struct _builder, &ox_builder_type, b);
+    drain(self, b);
     if (0 < argc) {
         volatile VALUE nsym = Qnil;
         const char    *nstr;
@@ -853,6 +890,7 @@ static VALUE builder_element(int argc, VALUE *argv, VALUE self) {
     long           len;
 
     TypedData_Get_Struct(self, struct _builder, &ox_builder_type, b);
+    drain(self, b);
 
     if (1 > argc) {
         rb_raise(ox_arg_error_class, "missing element name");
@@ -910,6 +948,7 @@ static VALUE builder_void_element(int argc, VALUE *argv, VALUE self) {
     long           len;
 
     TypedData_Get_Struct(self, struct _builder, &ox_builder_type, b);
+    drain(self, b);
 
     if (1 > argc) {
         rb_raise(ox_arg_error_class, "missing element name");
@@ -944,6 +983,7 @@ static VALUE builder_comment(VALUE self, VALUE text) {
     size_t  xsize;
 
     TypedData_Get_Struct(self, struct _builder, &ox_builder_type, b);
+    drain(self, b);
     rb_check_type(text, T_STRING);
     size  = (size_t)RSTRING_LEN(text);
     xsize = check_string(StringValuePtr(text), size, xml_element_chars);
@@ -971,6 +1011,7 @@ static VALUE builder_doctype(VALUE self, VALUE text) {
     size_t  xsize;
 
     TypedData_Get_Struct(self, struct _builder, &ox_builder_type, b);
+    drain(self, b);
     rb_check_type(text, T_STRING);
     size  = (size_t)RSTRING_LEN(text);
     xsize = check_string(StringValuePtr(text), size, xml_element_chars);
@@ -1001,6 +1042,7 @@ static VALUE builder_text(int argc, VALUE *argv, VALUE self) {
     size_t         xsize;
 
     TypedData_Get_Struct(self, struct _builder, &ox_builder_type, b);
+    drain(self, b);
 
     if ((0 == argc) || (argc > 2)) {
         rb_raise(rb_eArgError, "wrong number of arguments (given %d, expected 1..2)", argc);
@@ -1041,6 +1083,7 @@ static VALUE builder_cdata(VALUE self, VALUE data) {
     size_t         len;
 
     TypedData_Get_Struct(self, struct _builder, &ox_builder_type, b);
+    drain(self, b);
 
     v    = rb_String(v);
     str  = StringValuePtr(v);
@@ -1093,6 +1136,7 @@ static VALUE builder_raw(VALUE self, VALUE text) {
     size_t         len;
 
     TypedData_Get_Struct(self, struct _builder, &ox_builder_type, b);
+    drain(self, b);
     v   = rb_String(v);
     str = StringValuePtr(v);
     len = (size_t)RSTRING_LEN(v);
@@ -1194,6 +1238,7 @@ static VALUE builder_pos(VALUE self) {
 static VALUE builder_pop(VALUE self) {
     Builder b;
     TypedData_Get_Struct(self, struct _builder, &ox_builder_type, b);
+    drain(self, b);
     raise_if_io_lost(b);
     pop(b);
 
@@ -1208,7 +1253,7 @@ static VALUE builder_close(VALUE self) {
     Builder b;
 
     TypedData_Get_Struct(self, struct _builder, &ox_builder_type, b);
-    bclose(b);
+    bclose(self, b);
 
     return Qnil;
 }
