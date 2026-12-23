@@ -107,6 +107,88 @@ class InstructTextTest < ::Test::Unit::TestCase
     end
   end
 
+  # PHP's short echo tag has no target, so all of it is text. XML needs a target.
+  def test_sax_short_echo_tag
+    ['= $u->name ', '= "<b/>" ', '=$x', '=', '= $a ? 1 : 2 ', "= #{'y' * 5000} "].each do |content|
+      %i[sax_parse sax_html].each do |method|
+        handler = sax("<div><?#{content}?><p/></div>", method)
+        assert_equal(%i[div p], handler.elements, content)
+        assert_equal([content[0, LIMIT]], handler.texts.reject(&:empty?), content)
+        assert_equal([], handler.attrs, content)
+        errors = method == :sax_parse ? ['Invalid Format: instruction has no target'] : []
+        errors << 'processing instruction content too large' if content.size > LIMIT
+        assert_equal(errors, handler.errors, "#{method} #{content[0, 20]}")
+      end
+    end
+  end
+
+  # Empty reads lose no more of it than of the same content after <?php.
+  def test_sax_short_echo_tag_empty_reads
+    [['<div><?= $x', '', ' <b/>', '', ' ?><p/></div>'], ['<div><?= $x', '', ' echo 1; ?><p/></div>']].each do |parts|
+      %i[sax_parse sax_html].each do |method|
+        echo, php = [parts, parts.map { |part| part.sub('<?=', '<?php') }].map do |list|
+          input = list.dup
+          io = Object.new
+          io.define_singleton_method(:readpartial) { |max| input.empty? ? raise(EOFError) : input.shift[0, max] }
+          handler = Events.new
+          Ox.send(method, handler, io, convert_special: true, skip: :skip_none, symbolize: true)
+          handler
+        end
+        assert_equal(%i[div p], echo.elements, parts.inspect)
+        texts = php.texts.reject(&:empty?).map { |text| "= #{text}" }
+        assert_equal(texts, echo.texts.reject(&:empty?), parts.inspect)
+      end
+    end
+  end
+
+  # The read ahead goes past the '>' in $u->name.
+  def test_sax_short_echo_tag_empty_reads_after_an_arrow
+    parts = ['<div><?= $u->name', '', ' <b/>', '', ' ?><p/></div>']
+    io = Object.new
+    io.define_singleton_method(:readpartial) { |max| parts.empty? ? raise(EOFError) : parts.shift[0, max] }
+    handler = Events.new
+    Ox.sax_html(handler, io, convert_special: true, skip: :skip_none, symbolize: true)
+    assert_equal(%i[div p], handler.elements)
+  end
+
+  # It stops at the "?>", so a slow IO does not hold back the text.
+  def test_sax_short_echo_tag_reads_no_further_than_its_end
+    parts = ['<div><?= $x ?>', '<p/>', '</div>']
+    left = nil
+    io = Object.new
+    io.define_singleton_method(:readpartial) { |max| parts.empty? ? raise(EOFError) : parts.shift[0, max] }
+    handler = Events.new
+    handler.define_singleton_method(:text) { |_value| left ||= parts.dup }
+    Ox.sax_html(handler, io, convert_special: true, skip: :skip_none, symbolize: true)
+    assert_equal(['<p/>', '</div>'], left)
+  end
+
+  # Without a '=' it is not an echo tag.
+  def test_sax_no_target_and_no_equals_sign
+    ['<div><?><p/></div>', '<div><?/x><p/></div>'].each do |html|
+      assert_equal(%i[div p], sax(html, :sax_html).elements, html)
+    end
+  end
+
+  # A handler that raises stops the parse before the rest is read.
+  def test_sax_short_echo_tag_too_large
+    parts = ['<?=', *(['x' * 4096] * 100)]
+    io = Object.new
+    io.define_singleton_method(:readpartial) { |max| parts.empty? ? raise(EOFError) : parts.shift[0, max] }
+    handler = Events.new
+    handler.define_singleton_method(:error) do |message, _line, _column|
+      raise(message) if message.include?('too large')
+    end
+    assert_raise_message('processing instruction content too large') { Ox.sax_html(handler, io) }
+    assert_operator(parts.size, :>, 90)
+  end
+
+  def test_sax_short_echo_tag_smart
+    handler = Events.new
+    Ox.sax_parse(handler, '<html><body><?= $x ?></body></html>', smart: true, skip: :skip_none, symbolize: true)
+    assert_equal([[], ['= $x ']], [handler.errors, handler.texts.reject(&:empty?)])
+  end
+
   # The parser goes on from where it took the instruction to end.
   def test_sax_without_an_end
     ['a=x>', 'a="1"?', '? ', 'a="1" ? >', '? >'].each do |content|
@@ -182,6 +264,13 @@ class InstructTextTest < ::Test::Unit::TestCase
       %i[strict tolerant auto_define].each do |effort|
         assert_raise(Ox::ParseError, "#{effort} #{xml}") { Ox.load(xml, mode: :generic, effort: effort) }
       end
+    end
+  end
+
+  # An instruction needs a target in XML.
+  def test_load_short_echo_tag
+    %i[strict tolerant auto_define].each do |effort|
+      assert_raise(Ox::ParseError, effort.to_s) { Ox.load('<r><?= $a ?></r>', mode: :generic, effort: effort) }
     end
   end
 

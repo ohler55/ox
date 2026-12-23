@@ -785,6 +785,7 @@ static char read_instruction(SaxDrive dr) {
     bool      ended = true;
     bool      html  = false;
     bool      cut   = false;
+    bool      echo;
     bool      named;
     off_t     end_pos;
     off_t     end_line;
@@ -797,18 +798,42 @@ static char read_instruction(SaxDrive dr) {
     is_xml = (0 == (dr->options.smart ? strcasecmp("xml", dr->buf.str) : strcmp("xml", dr->buf.str)));
 
     named  = is_target_name(dr->buf.str);
+    echo   = '=' == c && '\0' == *dr->buf.str;
     target = dr->instruct(dr, dr->buf.str, pos, line, col);
+    if (echo) {
+        // PHP's <?= $a ?> has no target. Its content starts at the '=', which
+        // read_name_token() wrote over.
+        *(dr->buf.tail - 1) = c;
+        buf_backup(&dr->buf);
+    }
     buf_protect(&dr->buf);
     pos  = dr->buf.pos;
     line = dr->buf.line;
     col  = dr->buf.col;
-    // The content is used only if dr->err is set, which it never is without white
-    // space after the target.
+    // The content is used only if dr->err is set. Without white space after the
+    // target, only an echo tag sets it.
     *content = '\0';
     dr->err  = 0;
     if ('?' == c) {
         // Take an empty read here, or it looks like the end of the input below.
         buf_get(&dr->buf);
+    } else if (echo) {
+        int64_t end  = buf_offset(&dr->buf) + sizeof(content) - 1;
+        char    prev = '\0';
+        char    ahead;
+
+        // PHP in HTML has these, but XML needs a target.
+        if (NULL == dr->options.hints) {
+            ox_sax_drive_error(dr, INVALID_FORMAT "instruction has no target");
+        }
+        // Read ahead first, as needs_content() does for the others, so that an
+        // empty read costs this content no more than theirs.
+        while ('\0' != (ahead = ahead_get(&dr->buf, end)) && ('>' != ahead || '?' != prev)) {
+            prev = ahead;
+        }
+        buf_reset(&dr->buf);
+        dr->err = ERR_NOT_ATTRS;
+        ended   = read_content(dr, content, sizeof(content) - 1, &last);
     } else if (is_white(c)) {
         html = named && NULL != dr->options.hints;
         if (needs_content(dr, c, buf_offset(&dr->buf) + sizeof(content) - 1, is_xml, &html)) {
@@ -832,7 +857,9 @@ static char read_instruction(SaxDrive dr) {
         needs_content(dr, c, INT64_MAX, is_xml, &names);
         buf_reset(&dr->buf);
     }
-    c = html ? read_attrs(dr, c, '>', '/', is_xml, 1, NULL) : read_attrs(dr, c, '?', '?', is_xml, 1, NULL);
+    if (!echo) {
+        c = html ? read_attrs(dr, c, '>', '/', is_xml, 1, NULL) : read_attrs(dr, c, '?', '?', is_xml, 1, NULL);
+    }
     dr->attrs_done(dr->handler);
     if (dr->err) {
         if (is_xml && ERR_NOT_CLOSED == dr->err) {
