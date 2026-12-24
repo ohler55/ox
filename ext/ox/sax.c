@@ -401,6 +401,21 @@ static char skipBOM(SaxDrive dr) {
     return c;
 }
 
+// Skips the rest of a "<!" that starts nothing known, to after its '>'. The last
+// character read is c.
+static char skip_declaration(SaxDrive dr, char c) {
+    while ('>' != c) {
+        buf_protect(&dr->buf);  // lets go of what was skipped
+        c = buf_get(&dr->buf);
+        // A NUL read from an IO is not the end, but a failed or an empty read is.
+        if ('\0' == c && (dr->buf.tail == dr->buf.pro || dr->buf.read_end < dr->buf.tail)) {
+            ox_sax_drive_error(dr, NO_TERM "document not terminated");
+            return c;
+        }
+    }
+    return buf_get(&dr->buf);
+}
+
 static void parse(SaxDrive dr) {
     char c     = skipBOM(dr);
     int  state = START_STATE;
@@ -439,7 +454,8 @@ static void parse(SaxDrive dr) {
                         c      = buf_next_non_white(&dr->buf);
                     }
                     dr->buf.str = dr->buf.tail - 1;
-                    for (i = 7; 0 < i; i--) {
+                    // None of the keywords has a '>', so it ends the declaration.
+                    for (i = 7; 0 < i && '>' != c; i--) {
                         c = buf_get(&dr->buf);
                     }
                     if (0 == strncmp("DOCTYPE", dr->buf.str, 7)) {
@@ -475,10 +491,7 @@ static void parse(SaxDrive dr) {
                             parent->childCnt++;
                         }
                         ox_sax_drive_error_at(dr, WRONG_CHAR "DOCTYPE, CDATA, or comment expected", pos, line, col);
-                        c = read_name_token(dr);
-                        if ('>' == c) {
-                            c = buf_get(&dr->buf);
-                        }
+                        c = skip_declaration(dr, c);
                     }
                 }
                 break;
