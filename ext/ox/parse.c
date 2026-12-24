@@ -845,9 +845,9 @@ static char *read_element(PInfo pi, int depth) {
                         set_error(&pi->err, "invalid format, element not closed", pi->str, pi->s);
                         return 0;
                     }
-                    if (first && start != slash - 1) {
+                    if (first && start != slash - 1 && OffSkip != pi->options->skip) {
                         // Some white space between start and here so add as
-                        // text after checking skip.
+                        // text after checking skip. OffSkip already added it above.
                         *(slash - 1) = '\0';
                         switch (pi->options->skip) {
                         case CrSkip: {
@@ -864,7 +864,6 @@ static char *read_element(PInfo pi, int depth) {
                         }
                         case SpcSkip: *start = '\0'; break;
                         case NoSkip:
-                        case OffSkip:
                         default: break;
                         }
                         if ('\0' != *start) {
