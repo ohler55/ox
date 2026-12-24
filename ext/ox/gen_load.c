@@ -86,7 +86,7 @@ static void create_doc(PInfo pi) {
     if (Qnil != pi->obj && Qundef != pi->obj) {
         rb_ary_push(nodes, pi->obj);
     }
-    helper_stack_push(&pi->helpers, 0, nodes, NoCode);
+    helper_stack_push(&pi->helpers, 0, nodes, ArrayCode);
     pi->obj = doc;
 }
 
@@ -294,7 +294,7 @@ static void add_element(PInfo pi, const char *ename, Attr attrs, int hasChildren
         VALUE nodes = rb_ary_new();
 
         rb_ivar_set(e, ox_nodes_id, nodes);
-        helper_stack_push(&pi->helpers, 0, nodes, NoCode);
+        helper_stack_push(&pi->helpers, 0, nodes, ArrayCode);
     } else {
         helper_stack_push(&pi->helpers, 0, Qnil, NoCode);  // will be popped in end_element
     }
