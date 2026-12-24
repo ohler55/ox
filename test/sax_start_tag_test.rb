@@ -168,6 +168,7 @@ class SaxStartTagTest < ::Test::Unit::TestCase
         found = parse("<body>#{tag}<p>y</p></body>", method)
         assert_equal([:body, *events, :p, 'y', '/p', '/body'], found.events, tag)
         assert_not_include(found.errors.join, 'Mismatch', tag)
+        assert_include(found.errors.join, 'attribute value not in quotes', tag)
       end
     end
   end
