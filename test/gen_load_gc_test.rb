@@ -13,12 +13,12 @@ require 'ox'
 
 class GenLoadGcTest < ::Test::Unit::TestCase
   DEPTH = 40
-  # With fewer attributes an old copy of the address on the C stack pins the Array.
-  ATTRS = (1..12).map { |i| %( a#{i}="v") }.join
+  # An old copy of the address on the C stack can pin the Array. Which of these
+  # leave one depends on the build of Ruby and Ox.
+  ATTR_COUNTS = [6, 12, 18, 24, 30].freeze
 
   def test_nodes_of_open_elements_survive_compaction
     omit('needs GC.verify_compaction_references') unless GC.respond_to?(:verify_compaction_references)
-    xml = "#{"<n#{ATTRS}>text" * DEPTH}<compact/>#{'<leaf/>text</n>' * DEPTH}"
     compacted = 0
     mod = lambda do |name|
       if 'compact' == name
@@ -27,14 +27,20 @@ class GenLoadGcTest < ::Test::Unit::TestCase
       end
       name
     end
-    %i[generic limited].each do |mode|
+    ATTR_COUNTS.product(%i[generic limited]) do |cnt, mode|
+      xml = deep_document(cnt)
       expected = Ox.dump(Ox.load(xml, mode: mode, element_key_mod: nil), indent: -1)
-      assert_equal(expected, Ox.dump(Ox.load(xml, mode: mode, element_key_mod: mod), indent: -1))
+      assert_equal(expected, Ox.dump(Ox.load(xml, mode: mode, element_key_mod: mod), indent: -1), "#{cnt} #{mode}")
     end
-    assert_equal(2, compacted)
+    assert_equal(ATTR_COUNTS.size * 2, compacted)
   end
 
   private
+
+  def deep_document(attr_count)
+    attrs = (1..attr_count).map { |i| %( a#{i}="v") }.join
+    "#{"<n#{attrs}>text" * DEPTH}<compact/>#{'<leaf/>text</n>' * DEPTH}"
+  end
 
   def compact
     # Ruby 3.2 renamed double_heap to expand_heap.
