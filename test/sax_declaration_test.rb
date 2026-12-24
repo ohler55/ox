@@ -8,6 +8,7 @@ $LOAD_PATH << File.join(File.dirname(__FILE__), '../lib')
 $LOAD_PATH << File.join(File.dirname(__FILE__), '../ext')
 
 require 'test/unit'
+require 'tmpdir'
 require 'ox'
 
 class SaxDeclarationTest < ::Test::Unit::TestCase
@@ -111,6 +112,39 @@ class SaxDeclarationTest < ::Test::Unit::TestCase
     input = ChunkIO.new("<div><!foo#{' bar' * 25_000}><b>x</b></div>", 4096)
     assert_equal([[:start, :b], [:text, 'x'], [:end, :b], [:end, :div]], parse(:sax_parse, input, OPTIONS)[2..-1])
     assert_operator(input.largest, :<, 10_000)
+  end
+
+  def test_nul_in_a_declaration
+    ["<!foo\0>", "<!foo bar b\0z>", "<!foo bar b\0\0>"].each do |decl|
+      [7, 4096].each do |size|
+        seen = parse(:sax_parse, ChunkIO.new("<div>#{decl}<b>x</b></div>", size), OPTIONS)
+        assert_equal([[:start, :div], [:error, UNEXPECTED, 1, 9],
+                      [:start, :b], [:text, 'x'], [:end, :b], [:end, :div]], seen, "#{decl.inspect} #{size}")
+      end
+    end
+  end
+
+  # A FIFO without data fails to read as long as it is open for writing.
+  def test_failed_read_in_a_declaration
+    omit('needs File.mkfifo') unless File.respond_to?(:mkfifo)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'fifo')
+      File.mkfifo(path)
+      File.open(path, File::RDONLY | File::NONBLOCK) do |input|
+        File.open(path, 'w') do |output|
+          output.write("<div><!foo bar b\0z")
+          output.flush
+          handler = Handler.new
+          handler.define_singleton_method(:error) do |*args|
+            raise 'the parser does not stop' if 100 < @seen.size
+
+            super(*args)
+          end
+          Ox.sax_parse(handler, input, OPTIONS)
+          assert_equal([:end, :div], handler.seen.last)
+        end
+      end
+    end
   end
 
   def test_position_after_an_unknown_declaration

@@ -407,7 +407,8 @@ static char skip_declaration(SaxDrive dr, char c) {
     while ('>' != c) {
         buf_protect(&dr->buf);  // lets go of what was skipped
         c = buf_get(&dr->buf);
-        if ('\0' == c) {
+        // A NUL read from an IO is not the end, but a failed or an empty read is.
+        if ('\0' == c && (dr->buf.tail == dr->buf.pro || dr->buf.read_end < dr->buf.tail)) {
             ox_sax_drive_error(dr, NO_TERM "document not terminated");
             return c;
         }
