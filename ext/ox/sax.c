@@ -1289,11 +1289,13 @@ static char read_element_start(SaxDrive dr) {
                         }
                     }
                     if (!ok) {
+                        // Without the limit snprintf() reads all of a long name, each time.
                         snprintf(msg,
                                  sizeof(msg) - 1,
-                                 "%s%s can not be a child of a %s in a %s document.",
+                                 "%s%s can not be a child of a %.*s in a %s document.",
                                  INV_ELEMENT,
                                  h->name,
+                                 (int)sizeof(msg),
                                  nv_name(top_nv),
                                  dr->options.hints->name);
                         ox_sax_drive_error(dr, msg);
