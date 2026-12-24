@@ -157,6 +157,47 @@ class SaxStartTagTest < ::Test::Unit::TestCase
     assert_equal([:r, 'a=1', 'a="1" <b/>', :c, '/c', '/r'], found.events)
   end
 
+  def test_equal_sign_without_a_value
+    {
+      '<a href=><b>x</b></a>' => [:a, 'href=', :b, 'x', '/b', '/a'],
+      "<a href= \n><b>x</b></a>" => [:a, 'href=', :b, 'x', '/b', '/a'],
+      '<a id=1 href=>x</a>' => [:a, 'id=1', 'href=', 'x', '/a'],
+      '<a href=>x</a>' => [:a, 'href=', 'x', '/a']
+    }.each do |tag, events|
+      %i[sax_html sax_parse].each do |method|
+        found = parse("<body>#{tag}<p>y</p></body>", method)
+        assert_equal([:body, *events, :p, 'y', '/p', '/body'], found.events, tag)
+        assert_not_include(found.errors.join, 'Mismatch', tag)
+        assert_include(found.errors.join, 'attribute value not in quotes', tag)
+      end
+    end
+  end
+
+  def test_equal_sign_without_a_value_in_html
+    {
+      '<input value=>x' => [:input, 'value=', '/input', 'x'],
+      '<script src=>a < b</script>' => [:script, 'src=', 'a < b', '/script']
+    }.each do |tag, events|
+      [{}, {overlay: Ox.sax_html_overlay}].each do |options|
+        found = parse("<body>#{tag}<p>y</p></body>", :sax_html, options)
+        assert_equal([:body, *events, :p, 'y', '/p', '/body'], found.events, tag)
+      end
+    end
+  end
+
+  # Only a '>' right after the '=' leaves the value empty.
+  def test_value_without_quotes
+    { 'a=x' => 'a=x', 'a=/' => 'a=/', 'a==' => 'a==', 'a=<' => 'a=<', 'a=x"' => 'a=x"' }.each do |attr, event|
+      found = parse("<r><b #{attr}>y</b></r>", :sax_parse)
+      assert_equal([:r, :b, event, 'y', '/b', '/r'], found.events)
+    end
+  end
+
+  def test_value_without_quotes_in_an_instruction
+    found = parse('<r><?pi a=>b c="1"?><b>y</b></r>', :sax_parse)
+    assert_equal([:r, 'a=>b', 'c=1', :b, 'y', '/b', '/r'], found.events)
+  end
+
   private
 
   # Raises EOFError once at the end, and then the error given.
