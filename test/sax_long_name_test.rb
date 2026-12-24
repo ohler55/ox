@@ -36,10 +36,17 @@ class SaxLongNameTest < ::Test::Unit::TestCase
     end
   end
 
-  def test_misplaced_elements_in_linear_time
-    html  = "<#{'n' * 6_000_000}>#{'<col>' * 40_000}"
+  def seconds(html)
     start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     Ox.sax_html(::Ox::Sax.new, StringIO.new(html), overlay: {})
-    assert_operator(Process.clock_gettime(Process::CLOCK_MONOTONIC) - start, :<, 2.0)
+    Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
+  end
+
+  # Compared with each part alone, so the speed of the machine does not matter.
+  def test_misplaced_elements_in_linear_time
+    name  = 'n' * 6_000_000
+    cols  = '<col>' * 100_000
+    apart = seconds("<#{name}>") + seconds("<n>#{cols}")
+    assert_operator(seconds("<#{name}>#{cols}"), :<, apart * 20)
   end
 end
