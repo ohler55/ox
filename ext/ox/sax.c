@@ -1532,17 +1532,17 @@ END_OF_BUF:
         int isEnd = ('/' == buf_get(&dr->buf));
 
         buf_backup(&dr->buf);
-        if (dr->has_text && ((NoSkip == dr->options.skip && !isEnd) || (OffSkip == dr->options.skip))) {
-            args[0] = rb_str_new2(dr->buf.str);
-            if (0 != dr->encoding) {
-                rb_enc_associate(args[0], dr->encoding);
-            }
-            dr->set_pos(dr->handler, pos);
-            dr->set_line(dr->handler, line);
-            dr->set_col(dr->handler, col);
-            rb_funcall2(dr->handler, ox_text_id, 1, args);
-        }
         if (!isEnd || 0 == parent || 0 < parent->childCnt) {
+            if (dr->has_text && ((NoSkip == dr->options.skip && !isEnd) || (OffSkip == dr->options.skip))) {
+                args[0] = rb_str_new2(dr->buf.str);
+                if (0 != dr->encoding) {
+                    rb_enc_associate(args[0], dr->encoding);
+                }
+                dr->set_pos(dr->handler, pos);
+                dr->set_line(dr->handler, line);
+                dr->set_col(dr->handler, col);
+                rb_funcall2(dr->handler, ox_text_id, 1, args);
+            }
             return c;
         }
     }
@@ -1560,7 +1560,8 @@ END_OF_BUF:
             rb_funcall2(dr->handler, ox_value_id, 1, args);
             DATA_PTR(dr->value_obj) = NULL;
         } else if (dr->has_text) {
-            if (dr->options.convert_special) {
+            // It would change a "\r\n", and OffSkip keeps white space as it is.
+            if (dr->options.convert_special && !(allWhite && OffSkip == dr->options.skip)) {
                 ox_sax_collapse_special(dr, dr->buf.str, pos, line, col);
             }
             switch (dr->options.skip) {
