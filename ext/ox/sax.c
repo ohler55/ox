@@ -1834,6 +1834,11 @@ static char read_quoted_value(SaxDrive dr, bool inst) {
     if ('\0' == c && dr->buf.eof) {
         return c;
     }
+    // needs_content() relies on an instruction taking the '>' as the value.
+    if ('>' == c && !inst) {
+        *(dr->buf.tail - 1) = '\0'; /* terminate value */
+        return c;
+    }
     while ('\0' != (c = buf_get(&dr->buf))) {
         if (inst && '>' == c && ERR_NOT_ATTRS == dr->err) {
             dr->err = ERR_NO_VALUE;
