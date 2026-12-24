@@ -19,6 +19,8 @@
 
 #define USE_B64 0
 #define MAX_DEPTH 1000
+// Same as Ox::Builder. Otherwise a small, deep document is hundreds of times larger once dumped.
+#define MAX_INDENT_WIDTH 128
 
 typedef unsigned long ulong;
 
@@ -167,6 +169,17 @@ static Type obj_class_code(VALUE obj) {
     case T_CLASS: return ClassCode;
     default: return 0;
     }
+}
+
+// An :indent over the limit is still used for one level.
+inline static int indent_width(Out out, int depth) {
+    int max = out->indent < MAX_INDENT_WIDTH ? MAX_INDENT_WIDTH : out->indent;
+    int cnt = depth * out->indent;
+
+    if (0 > out->indent) {
+        return -1;
+    }
+    return cnt < max ? cnt : max;
 }
 
 inline static void fill_indent(Out out, int cnt) {
@@ -679,16 +692,8 @@ static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
         }
         e.attr.len = strlen(e.attr.str);
     }
-    e.closed = 0;
-    if (0 == depth) {
-        e.indent = (0 <= out->indent) ? 0 : -1;
-    } else if (0 > out->indent) {
-        e.indent = -1;
-    } else if (0 == out->indent) {
-        e.indent = 0;
-    } else {
-        e.indent = depth * out->indent;
-    }
+    e.closed   = 0;
+    e.indent   = indent_width(out, depth);
     e.id       = 0;
     e.clas.len = 0;
     e.clas.str = 0;
@@ -1123,14 +1128,8 @@ static void dump_gen_element(VALUE obj, int depth, Out out) {
     check_ivar_type(attrs, T_HASH, "attributes");
     check_ivar_type(nodes, T_ARRAY, "nodes");
     check_name_chars(name, (size_t)nlen, false);
-    if (0 > out->indent) {
-        indent = -1;
-    } else if (0 == out->indent) {
-        indent = 0;
-    } else {
-        indent = depth * out->indent;
-    }
-    size = indent + 4 + nlen + out->opts->margin_len;
+    indent = indent_width(out, depth);
+    size   = indent + 4 + nlen + out->opts->margin_len;
     if (0 == depth && 0 < out->indent) {
         // The margin is written here and again by fill_indent(), so reserve it
         // twice.
@@ -1328,14 +1327,8 @@ dump_gen_val_node(VALUE obj, int depth, const char *pre, size_t plen, const char
     if (ox_raw_clas != rb_obj_class(obj)) {
         check_unescaped(val, vlen);
     }
-    if (0 > out->indent) {
-        indent = -1;
-    } else if (0 == out->indent) {
-        indent = 0;
-    } else {
-        indent = depth * out->indent;
-    }
-    size = indent + plen + slen + vlen + out->opts->margin_len;
+    indent = indent_width(out, depth);
+    size   = indent + plen + slen + vlen + out->opts->margin_len;
     // Only a CDATA section can be closed by its own value; see xml_cdata_end().
     if (9 == plen && 0 == strncmp("<![CDATA[", pre, 9)) {
         cdata_cnt = xml_cdata_end_cnt(val, end);

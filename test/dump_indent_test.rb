@@ -35,4 +35,31 @@ class DumpIndentTest < ::Test::Unit::TestCase
     out = Ox.dump([[1]], indent: 2)
     assert(out.include?("\n"), 'indented dump should contain newlines')
   end
+
+  def test_indent_of_elements_stops_at_128
+    doc = Ox.parse("#{'<n>' * 70}<a/><!-- c -->#{'</n>' * 70}")
+    opening = (0..69).map { |depth| [depth * 2, 128].min }
+
+    assert_equal(opening + [128, 128] + opening.reverse, indents(Ox.dump(doc, indent: 2)))
+    assert_equal([0] * 142, indents(Ox.dump(doc, indent: 0)))
+  end
+
+  def test_indent_of_objects_stops_at_128
+    obj = nil
+    40.times { obj = [obj] }
+    opening = (0..39).map { |depth| [depth * 4, 128].min }
+
+    assert_equal(opening + [128] + opening.reverse, indents(Ox.dump(obj, indent: 4)))
+    assert_equal(obj, Ox.parse_obj(Ox.dump(obj, indent: 4)))
+  end
+
+  def test_indent_over_128_is_used_for_one_level
+    assert_equal([0, 200, 200, 200, 0], indents(Ox.dump([[nil]], indent: 200)))
+  end
+
+  private
+
+  def indents(xml)
+    xml.delete_prefix("\n").each_line.map { |line| line[/\A */].size }
+  end
 end
