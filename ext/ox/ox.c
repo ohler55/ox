@@ -398,6 +398,8 @@ static VALUE hints_to_overlay(Hints hints) {
  *
  * Note that an indent of less than zero will result in a tight one line output
  * unless the text in the XML fields contain new line characters.
+ *
+ * Indentation stops growing at 128 spaces, or at the indent if it is larger.
  */
 static VALUE get_def_opts(VALUE self) {
     VALUE opts = rb_hash_new();
@@ -1526,6 +1528,8 @@ static void parse_dump_options(VALUE ropts, Options copts) {
  *
  * Note that an indent of less than zero will result in a tight one line output
  * unless the text in the XML fields contain new line characters.
+ *
+ * Indentation stops growing at 128 spaces, or at the indent if it is larger.
  */
 static VALUE dump(int argc, VALUE *argv, VALUE self) {
     char           *xml;
@@ -1569,6 +1573,8 @@ static VALUE dump(int argc, VALUE *argv, VALUE self) {
  *
  * Note that an indent of less than zero will result in a tight one line output
  * unless the text in the XML fields contain new line characters.
+ *
+ * Indentation stops growing at 128 spaces, or at the indent if it is larger.
  */
 static VALUE to_xml(int argc, VALUE *argv, VALUE self) {
     return dump(argc, argv, self);
@@ -1593,6 +1599,8 @@ static VALUE to_xml(int argc, VALUE *argv, VALUE self) {
  *
  * Note that an indent of less than zero will result in a tight one line output
  * unless the text in the XML fields contain new line characters.
+ *
+ * Indentation stops growing at 128 spaces, or at the indent if it is larger.
  */
 static VALUE to_file(int argc, VALUE *argv, VALUE self) {
     struct _options copts = ox_default_options;
