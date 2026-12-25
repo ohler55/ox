@@ -874,6 +874,9 @@ static void end_element(PInfo pi, const char *ename) {
         if (ox_empty_string == h->obj) {
             // special catch for empty strings
             h->obj = rb_str_new2("");
+        } else if (Qundef == h->obj && SymbolCode == h->type) {
+            // an empty symbol has no text, so add_text was not called
+            h->obj = ox_sym_intern("", 0, NULL);
         } else if (Qundef == h->obj) {
             set_error(&pi->err, "Invalid element for object mode", pi->str, pi->s);
             return;

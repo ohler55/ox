@@ -158,6 +158,7 @@ class Func < Test::Unit::TestCase
     Ox.default_options = $ox_object_options
     dump_and_load(:a_symbol, false)
     dump_and_load(:<=, false)
+    dump_and_load(:'', false)
   end
 
   def test_base64
