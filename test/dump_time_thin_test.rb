@@ -138,9 +138,12 @@ class DumpTimeThinTest < ::Test::Unit::TestCase
   end
 
   def test_text_after_microseconds_is_ignored
-    assert_equal(123_456_000, Ox.load("<t>1483660687.123456\n</t>").nsec)
-    assert_equal(123_456_000, sax_time('1483660687.123456 ').nsec)
-    assert_raise(ArgumentError) { Ox.load("<t>1483660687.12345\n</t>") }
+    [->(s) { Ox.load("<t>#{s}</t>") }, method(:sax_time)].each do |read|
+      assert_equal(123_456_000, read.call("1483660687.123456\n").nsec)
+      assert_equal(123_456_700, read.call("1483660687.1234567\n").nsec)
+      assert_equal(123_456_789, read.call('1483660687.1234567899').nsec)
+      assert_raise(ArgumentError) { read.call("1483660687.12345\n") }
+    end
   end
 
   # A leading '-' must not swallow an xsd time with a negative year, which the
