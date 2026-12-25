@@ -48,6 +48,7 @@ typedef struct _element {
 typedef struct _builder {
     struct _buf     buf;
     int             indent;
+    const char     *attr_chars;  // escape table for attribute values
     char            encoding[64];
     int             depth;
     FILE           *file;
@@ -82,6 +83,17 @@ static const char	xml_friendly_chars[257] = "\
 // uses double quotes for attributes.
 static const char xml_attr_chars[257] = "\
 :::::::::11::1::::::::::::::::::\
+11611151111111111111111111114141\
+11111111111111111111111111111111\
+11111111111111111111111111111111\
+11111111111111111111111111111111\
+11111111111111111111111111111111\
+11111111111111111111111111111111\
+11111111111111111111111111111111";
+
+// The same as xml_attr_chars but with a tab, newline, and return escaped as well.
+static const char xml_attr_esc_chars[257] = "\
+:::::::::55::5::::::::::::::::::\
 11611151111111111111111111114141\
 11111111111111111111111111111111\
 11111111111111111111111111111111\
@@ -250,7 +262,8 @@ append_string(Builder b, const char *str, size_t size, const char *table, size_t
             }
             /* One byte the predicate flagged: an escape, an invalid character,
              * or a byte the table keeps unchanged ('"' and '\'' in the element
-             * table, and 0x09/0x0a/0x0d in every table).
+             * table, and 0x09/0x0a/0x0d in every table but
+             * xml_attr_esc_chars).
              */
             if (str < send) {
                 int fcnt = table[(unsigned char)*str];
@@ -281,6 +294,9 @@ append_string(Builder b, const char *str, size_t size, const char *table, size_t
                     case '\'': buf_append_string(&b->buf, "&apos;", 6); break;
                     case '<': buf_append_string(&b->buf, "&lt;", 4); break;
                     case '>': buf_append_string(&b->buf, "&gt;", 4); break;
+                    case '\t': buf_append_string(&b->buf, "&#x9;", 5); break;
+                    case '\n': buf_append_string(&b->buf, "&#xA;", 5); break;
+                    case '\r': buf_append_string(&b->buf, "&#xD;", 5); break;
                     default:
                         // Must be one of the invalid characters. The table holds
                         // 10 for those, the longest escape, but nothing is
@@ -356,7 +372,7 @@ static int append_attr(VALUE key, VALUE value, VALUE bv) {
     klen = check_name(key, &sym, &ks, &kx, "expected a Symbol or String");
     check_name_chars(ks, (size_t)klen, true);
     vsize = (size_t)RSTRING_LEN(value);
-    vx    = check_string(StringValuePtr(value), vsize, xml_attr_chars);
+    vx    = check_string(StringValuePtr(value), vsize, b->attr_chars);
 
     buf_append(&b->buf, ' ');
     b->col++;
@@ -365,7 +381,7 @@ static int append_attr(VALUE key, VALUE value, VALUE bv) {
     buf_append_string(&b->buf, "=\"", 2);
     b->col += 2;
     b->pos += 2;
-    append_string(b, StringValuePtr(value), vsize, xml_attr_chars, vx, false);
+    append_string(b, StringValuePtr(value), vsize, b->attr_chars, vx, false);
     buf_append(&b->buf, '"');
     b->col++;
     b->pos++;
@@ -426,16 +442,33 @@ static void builder_free(void *ptr) {
     xfree(ptr);
 }
 
+// The escape table for attribute values, picked by the :attr_whitespace option or
+// by the default when it is not given.
+static const char *attr_table(VALUE opts) {
+    bool esc = ox_default_options.esc_attr_ws;
+
+    if (Qnil != opts) {
+        volatile VALUE v = rb_hash_lookup(opts, ox_attr_whitespace_sym);
+
+        if (Qnil != v) {
+            esc = ox_esc_attr_ws(v);
+        }
+    }
+    return esc ? xml_attr_esc_chars : xml_attr_chars;
+}
+
 // The builder is wrapped before a buffer larger than the inline one is
 // allocated, so the GC frees it if that raises. Until the descriptor is set,
 // the builder writes only to its own buffer, even if found through ObjectSpace.
-static VALUE new_builder(Builder *bp, int fd, VALUE io, bool check_io, int indent, long buf_size) {
+static VALUE
+new_builder(Builder *bp, int fd, VALUE io, bool check_io, int indent, const char *attr_chars, long buf_size) {
     Builder b = ALLOC(struct _builder);
     VALUE   rb;
 
     b->file = NULL;
     b->io   = io;
     init(b, 0, indent);
+    b->attr_chars = attr_chars;
     if (check_io) {
         b->buf.io = io;
     }
@@ -542,6 +575,8 @@ static VALUE to_s(Builder b) {
  * - +options+ - (Hash) formating options
  *   - +:indent+ (Fixnum) indentaion level, negative values excludes terminating newline
  *   - +:size+ (Fixnum) the initial size of the string buffer
+ *   - +:attr_whitespace+ (:preserve|:escape) how to write a tab, newline, or return in an attribute value, see
+ *     Ox.default_options
  */
 static VALUE builder_new(int argc, VALUE *argv, VALUE self) {
     Builder b;
@@ -566,7 +601,7 @@ static VALUE builder_new(int argc, VALUE *argv, VALUE self) {
             buf_size = NUM2LONG(v);
         }
     }
-    rb = new_builder(&b, 0, Qnil, false, indent, buf_size);
+    rb = new_builder(&b, 0, Qnil, false, indent, attr_table(1 == argc ? *argv : Qnil), buf_size);
 
     if (rb_block_given_p()) {
         VALUE s;
@@ -613,6 +648,8 @@ static VALUE file_block_ensure(VALUE rb) {
  * - +options+ - (Hash) formating options
  *   - +:indent+ (Fixnum) indentaion level, negative values excludes terminating newline
  *   - +:size+ (Fixnum) the initial size of the string buffer
+ *   - +:attr_whitespace+ (:preserve|:escape) how to write a tab, newline, or return in an attribute value, see
+ *     Ox.default_options
  */
 static VALUE builder_file(int argc, VALUE *argv, VALUE self) {
     Builder b;
@@ -643,7 +680,7 @@ static VALUE builder_file(int argc, VALUE *argv, VALUE self) {
         }
     }
     // The file is opened last, so a raise before it leaves the file as it was.
-    rb = new_builder(&b, 0, Qnil, false, indent, buf_size);
+    rb = new_builder(&b, 0, Qnil, false, indent, attr_table(2 == argc ? argv[1] : Qnil), buf_size);
     if (NULL == (f = fopen(StringValuePtr(*argv), "wb"))) {
         rb_raise(rb_eIOError, "%s\n", strerror(errno));
     }
@@ -690,6 +727,8 @@ static void flush_io(VALUE io) {
  * - +options+ - (Hash) formating options
  *   - +:indent+ (Fixnum) indentaion level, negative values excludes terminating newline
  *   - +:size+ (Fixnum) the initial size of the string buffer
+ *   - +:attr_whitespace+ (:preserve|:escape) how to write a tab, newline, or return in an attribute value, see
+ *     Ox.default_options
  */
 static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
     Builder        b;
@@ -698,6 +737,7 @@ static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
     long           buf_size = 0;
     int            fd;
     bool           check_io;
+    const char    *attr_chars;
     volatile VALUE v;
 
     if (1 > argc) {
@@ -723,6 +763,7 @@ static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
             buf_size = NUM2LONG(v);
         }
     }
+    attr_chars = attr_table(2 == argc ? argv[1] : Qnil);
     // Before fileno, as an object's own flush can open another file.
     flush_io(*argv);
     if (Qnil == (v = rb_funcall(*argv, ox_fileno_id, 0)) || 0 == (fd = FIX2INT(v))) {
@@ -731,7 +772,7 @@ static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
     // Only an IO can be checked. Anything else that has a fileno, such as a
     // Tempfile, is written to as before.
     check_io = 0 < fd && RB_TYPE_P(*argv, T_FILE) && buf_io_fd(*argv) == fd;
-    rb       = new_builder(&b, fd, *argv, check_io, indent, buf_size);
+    rb       = new_builder(&b, fd, *argv, check_io, indent, attr_chars, buf_size);
 
     if (rb_block_given_p()) {
         rb_yield(rb);

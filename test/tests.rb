@@ -41,6 +41,7 @@ $ox_object_options = {
   effort: :strict,
   no_empty: false,
   with_cdata: false,
+  attr_whitespace: :preserve,
   invalid_replace: '',
   strip_namespace: false,
   overlay: nil
@@ -66,6 +67,7 @@ $ox_generic_options = {
   effort: :strict,
   no_empty: false,
   with_cdata: false,
+  attr_whitespace: :preserve,
   invalid_replace: '',
   strip_namespace: false,
   overlay: nil
@@ -102,6 +104,7 @@ class Func < Test::Unit::TestCase
       effort: :tolerant,
       no_empty: true,
       with_cdata: true,
+      attr_whitespace: :escape,
       invalid_replace: '*',
       strip_namespace: 'spaced',
       overlay: nil

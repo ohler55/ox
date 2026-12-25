@@ -100,6 +100,7 @@ ID ox_value_id;
 VALUE ox_encoding_sym;
 VALUE ox_version_sym;
 VALUE ox_standalone_sym;
+VALUE ox_attr_whitespace_sym;
 VALUE ox_indent_sym;
 VALUE ox_size_sym;
 
@@ -138,6 +139,7 @@ static VALUE block_sym;
 static VALUE circular_sym;
 static VALUE convert_special_sym;
 static VALUE effort_sym;
+static VALUE escape_sym;
 static VALUE generic_sym;
 static VALUE hash_no_attrs_sym;
 static VALUE hash_sym;
@@ -153,6 +155,7 @@ static VALUE off_sym;
 static VALUE opt_format_sym;
 static VALUE optimized_sym;
 static VALUE overlay_sym;
+static VALUE preserve_sym;
 static VALUE skip_none_sym;
 static VALUE skip_off_sym;
 static VALUE skip_return_sym;
@@ -196,6 +199,7 @@ struct _options ox_default_options = {
     true,          // convert_special
     NotSet,        // allow_invalid
     false,         // no_empty
+    false,         // esc_attr_ws
     false,         // with_cdata
     {'\0'},        // inv_repl
     {'\0'},        // strip_ns
@@ -383,6 +387,9 @@ static VALUE hints_to_overlay(Hints hints) {
  * covers text and attribute values. A comment, CDATA section, DOCTYPE or processing instruction expands no character
  * reference, so a character XML can not hold always raises there.
  * - _:no_empty_ [true|false|nil] flag indicating there should be no empty elements in a dump
+ * - _:attr_whitespace_ [:preserve|:escape] how to write a tab, newline, or return in an attribute value. :preserve, the
+ * default, writes it as it is, and most XML parsers read it back as a space. :escape writes a character reference such
+ * as &#xA; so that it is read back unchanged.
  * - _:with_cdata_ [true|false] includes cdata in hash_load results
  * - _:strip_namespace_ [String|true|false] false or "" results in no namespace stripping. A string of "*" or true will
  * strip all namespaces. Any other non-empty string indicates that matching namespaces will be stripped.
@@ -435,6 +442,7 @@ static VALUE get_def_opts(VALUE self) {
                  (Yes == ox_default_options.smart) ? Qtrue : ((No == ox_default_options.smart) ? Qfalse : Qnil));
     rb_hash_aset(opts, convert_special_sym, (ox_default_options.convert_special) ? Qtrue : Qfalse);
     rb_hash_aset(opts, no_empty_sym, (ox_default_options.no_empty) ? Qtrue : Qfalse);
+    rb_hash_aset(opts, ox_attr_whitespace_sym, (ox_default_options.esc_attr_ws) ? escape_sym : preserve_sym);
     rb_hash_aset(opts, with_cdata_sym, (ox_default_options.with_cdata) ? Qtrue : Qfalse);
     switch (ox_default_options.mode) {
     case ObjMode: rb_hash_aset(opts, mode_sym, object_sym); break;
@@ -557,6 +565,9 @@ static VALUE sax_html_overlay(VALUE self) {
  * &#x0000; can not be read back. A string, limited to 10 characters, replaces it and the empty string drops it. This
  * covers text and attribute values. A comment, CDATA section, DOCTYPE or processing instruction expands no character
  * reference, so a character XML can not hold always raises there.
+ *   - _:attr_whitespace_ [:preserve|:escape] how to write a tab, newline, or return in an attribute value. :preserve,
+ * the default, writes it as it is, and most XML parsers read it back as a space. :escape writes a character reference
+ * such as &#xA; so that it is read back unchanged.
  *   - _:strip_namespace_ [nil|String|true|false] "" or false result in no namespace stripping. A string of "*" or true
  * will strip all namespaces. Any other non-empty string indicates that matching namespaces will be stripped.
  * - _:with_cdata_ [true|false] includes cdata in hash_load results
@@ -700,6 +711,11 @@ static VALUE set_def_opts(VALUE self, VALUE opts) {
         ox_default_options.no_empty = 0;
     } else {
         rb_raise(ox_parse_error_class, ":no_empty must be true or false.\n");
+    }
+
+    v = rb_hash_lookup(opts, ox_attr_whitespace_sym);
+    if (Qnil != v) {
+        ox_default_options.esc_attr_ws = ox_esc_attr_ws(v);
     }
 
     v = rb_hash_lookup(opts, invalid_replace_sym);
@@ -1400,6 +1416,14 @@ static VALUE sax_html(int argc, VALUE *argv, VALUE self) {
     return Qnil;
 }
 
+// Value of the :attr_whitespace option, also used by the Builder.
+bool ox_esc_attr_ws(VALUE v) {
+    if (escape_sym != v && preserve_sym != v) {
+        rb_raise(ox_parse_error_class, ":attr_whitespace must be :preserve or :escape.\n");
+    }
+    return escape_sym == v;
+}
+
 static void parse_dump_options(VALUE ropts, Options copts) {
     struct _yesNoOpt ynos[] = {{with_xml_sym, &copts->with_xml},
                                {with_dtd_sym, &copts->with_dtd},
@@ -1442,6 +1466,9 @@ static void parse_dump_options(VALUE ropts, Options copts) {
         }
         if (Qnil != (v = rb_hash_lookup(ropts, no_empty_sym))) {
             copts->no_empty = (v == Qtrue);
+        }
+        if (Qnil != (v = rb_hash_lookup(ropts, ox_attr_whitespace_sym))) {
+            copts->esc_attr_ws = ox_esc_attr_ws(v);
         }
         if (Qnil != (v = rb_hash_lookup(ropts, effort_sym))) {
             if (auto_define_sym == v) {
@@ -1516,6 +1543,8 @@ static void parse_dump_options(VALUE ropts, Options copts) {
  * - +options+ [Hash] formating options
  *   - *:indent* [Fixnum] format expected
  *   - *:no_empty* [true|false] if true don't output empty elements
+ *   - *:attr_whitespace* [:preserve|:escape] how to write a tab, newline, or return in an attribute value, default:
+ * :preserve
  *   - *:xsd_date* [true|false] use XSD date format if true, default: false
  *   - *:circular* [true|false] allow circular references, default: false
  *   - *:strict|:tolerant]* [ :effort effort to use when an undumpable object (e.g., IO) is encountered, default:
@@ -1561,6 +1590,8 @@ static VALUE dump(int argc, VALUE *argv, VALUE self) {
  * - +options+ [Hash] formating options
  *   - *:indent* [Fixnum] format expected
  *   - *:no_empty* [true|false] if true don't output empty elements
+ *   - *:attr_whitespace* [:preserve|:escape] how to write a tab, newline, or return in an attribute value, default:
+ * :preserve
  *   - *:xsd_date* [true|false] use XSD date format if true, default: false
  *   - *:circular* [true|false] allow circular references, default: false
  *   - *:strict|:tolerant]* [ :effort effort to use when an undumpable object (e.g., IO) is encountered, default:
@@ -1587,6 +1618,8 @@ static VALUE to_xml(int argc, VALUE *argv, VALUE self) {
  * - +obj+ [Object] Object to serialize as an XML document String
  * - +options+ [Hash] formating options
  *   - *:indent* [Fixnum] format expected
+ *   - *:attr_whitespace* [:preserve|:escape] how to write a tab, newline, or return in an attribute value, default:
+ * :preserve
  *   - *:xsd_date* [true|false] use XSD date format if true, default: false
  *   - *:circular* [true|false] allow circular references, default: false
  *   - *:strict|:tolerant]* [ :effort effort to use when an undumpable object (e.g., IO) is encountered, default:
@@ -1829,6 +1862,8 @@ void Init_ox(void) {
     rb_gc_register_address(&effort_sym);
     element_key_mod_sym = ID2SYM(rb_intern("element_key_mod"));
     rb_gc_register_address(&element_key_mod_sym);
+    escape_sym = ID2SYM(rb_intern("escape"));
+    rb_gc_register_address(&escape_sym);
     generic_sym = ID2SYM(rb_intern("generic"));
     rb_gc_register_address(&generic_sym);
     hash_no_attrs_sym = ID2SYM(rb_intern("hash_no_attrs"));
@@ -1859,8 +1894,12 @@ void Init_ox(void) {
     rb_gc_register_address(&optimized_sym);
     overlay_sym = ID2SYM(rb_intern("overlay"));
     rb_gc_register_address(&overlay_sym);
+    preserve_sym = ID2SYM(rb_intern("preserve"));
+    rb_gc_register_address(&preserve_sym);
     ox_encoding_sym = ID2SYM(rb_intern("encoding"));
     rb_gc_register_address(&ox_encoding_sym);
+    ox_attr_whitespace_sym = ID2SYM(rb_intern("attr_whitespace"));
+    rb_gc_register_address(&ox_attr_whitespace_sym);
     ox_indent_sym = ID2SYM(rb_intern("indent"));
     rb_gc_register_address(&ox_indent_sym);
     ox_size_sym = ID2SYM(rb_intern("size"));

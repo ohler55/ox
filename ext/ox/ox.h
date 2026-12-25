@@ -130,6 +130,7 @@ typedef struct _options {
     char           convert_special;  // boolean true or false
     char           allow_invalid;    // YesNo
     char           no_empty;         // boolean - no empty elements when dumping
+    char           esc_attr_ws;      // boolean - write tab, newline, and return in attributes as references
     char           with_cdata;       // boolean - hash_load should include cdata
     char           inv_repl[12];     // max 10 valid characters, first character is the length
     char           strip_ns[64];     // namespace to strip, \0 is no-strip, \* is all, else only matches
@@ -164,6 +165,8 @@ extern void  _ox_raise_error(const char *msg, const char *xml, const char *curre
 extern void  ox_circ_array_free(CircArray ca);
 
 extern void ox_sax_define(void);
+
+extern bool ox_esc_attr_ws(VALUE v);
 
 extern char *ox_write_obj_to_str(VALUE obj, Options copts);
 extern void  ox_write_obj_to_file(VALUE obj, const char *path, Options copts);
@@ -232,6 +235,7 @@ extern rb_encoding *ox_xml_encoding(const char *name);
 
 extern VALUE ox_empty_string;
 extern VALUE ox_encoding_sym;
+extern VALUE ox_attr_whitespace_sym;
 extern VALUE ox_indent_sym;
 extern VALUE ox_size_sym;
 extern VALUE ox_standalone_sym;
