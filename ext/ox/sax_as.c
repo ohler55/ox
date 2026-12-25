@@ -46,9 +46,13 @@ static VALUE parse_double_time(const char *text) {
         v = 10 * v + (ox_time_t)(c - '0');
     }
     dot = text++;
-    for (; '\0' != *text && text - dot <= 6; text++) {
+    for (; '\0' != *text && text - dot <= 9; text++) {
         c = *text;
         if (c < '0' || '9' < c) {
+            // Anything may follow microseconds, a line break for example.
+            if (6 < text - dot) {
+                break;
+            }
             return Qnil;
         }
         v2 = 10 * v2 + (long)(c - '0');

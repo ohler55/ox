@@ -130,6 +130,19 @@ class DumpTimeThinTest < ::Test::Unit::TestCase
     assert_equal(1_483_660_687, sax_time('1483660687.000000000').to_i)
   end
 
+  def test_nanoseconds_are_kept
+    [Time.at(1_483_660_687, 123_456_789, :nsec), Time.at(-2, 123_456_789, :nsec)].each do |t|
+      assert_equal(t, Ox.load(Ox.dump(t)))
+    end
+    assert_equal(123_456_789, sax_time('1483660687.123456789').nsec)
+  end
+
+  def test_text_after_microseconds_is_ignored
+    assert_equal(123_456_000, Ox.load("<t>1483660687.123456\n</t>").nsec)
+    assert_equal(123_456_000, sax_time('1483660687.123456 ').nsec)
+    assert_raise(ArgumentError) { Ox.load("<t>1483660687.12345\n</t>") }
+  end
+
   # A leading '-' must not swallow an xsd time with a negative year, which the
   # loader hands to parse_xsd_time() instead.
   def test_negative_year_xsd_time_is_not_taken_as_a_double
