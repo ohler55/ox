@@ -772,14 +772,21 @@ static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
         e.indent = -1;
         out->w_end(out, &e);
         break;
-    case T_FLOAT:
+    case T_FLOAT: {
+        double d = rb_num2dbl(obj);
+
         e.type = FloatCode;
-        cnt    = snprintf(value_buf, sizeof(value_buf), "%0.16g", rb_num2dbl(obj));
+        cnt    = snprintf(value_buf, sizeof(value_buf), "%0.16g", d);
+        // Some Floats need 17 digits to load as the same number.
+        if (d != strtod(value_buf, 0)) {
+            cnt = snprintf(value_buf, sizeof(value_buf), "%0.17g", d);
+        }
         out->w_start(out, &e);
         dump_value(out, value_buf, cnt);
         e.indent = -1;
         out->w_end(out, &e);
         break;
+    }
     case T_STRING: {
         const char *str;
 
