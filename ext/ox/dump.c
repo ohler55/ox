@@ -61,6 +61,7 @@ static void dump_gen_doc(VALUE obj, int depth, Out out);
 static void dump_gen_element(VALUE obj, int depth, Out out);
 static void dump_gen_instruct(VALUE obj, int depth, Out out);
 static int  dump_gen_attr(VALUE key, VALUE value, VALUE ov);
+static int  dump_gen_instruct_attr(VALUE key, VALUE value, VALUE ov);
 static int  dump_gen_nodes(VALUE obj, int depth, Out out);
 static void
 dump_gen_val_node(VALUE obj, int depth, const char *pre, size_t plen, const char *suf, size_t slen, Out out);
@@ -1112,7 +1113,7 @@ static void dump_gen_doc(VALUE obj, int depth, Out out) {
         dump_value(out, "<?xml", 5);
         if (Qnil != attrs) {
             check_ivar_type(attrs, T_HASH, "attributes");
-            rb_hash_foreach(attrs, dump_gen_attr, (VALUE)out);
+            rb_hash_foreach(attrs, dump_gen_instruct_attr, (VALUE)out);
         }
         dump_value(out, "?>", 2);
     }
@@ -1231,7 +1232,7 @@ static void dump_gen_instruct(VALUE obj, int depth, Out out) {
         fill_value(out, content, clen);
     } else if (Qnil != attrs) {
         check_ivar_type(attrs, T_HASH, "attributes");
-        rb_hash_foreach(attrs, dump_gen_attr, (VALUE)out);
+        rb_hash_foreach(attrs, dump_gen_instruct_attr, (VALUE)out);
     }
     APPEND_CHARS_SMALL(out->cur, "?>", 2);
     *out->cur = '\0';
@@ -1278,9 +1279,8 @@ static int dump_gen_nodes(VALUE obj, int depth, Out out) {
     return indent_needed;
 }
 
-static int dump_gen_attr(VALUE key, VALUE value, VALUE ov) {
-    Out            out = (Out)ov;
-    volatile VALUE kv  = key;
+static int dump_gen_attr_chars(VALUE key, VALUE value, Out out, const char *table) {
+    volatile VALUE kv = key;
     const char    *ks;
     size_t         klen;
     size_t         size;
@@ -1311,13 +1311,23 @@ static int dump_gen_attr(VALUE key, VALUE value, VALUE ov) {
     *out->cur++ = ' ';
     fill_value(out, ks, klen);
     APPEND_CHARS_SMALL(out->cur, "=\"", 2);
-    dump_str_value(out,
-                   RSTRING_PTR(value),
-                   RSTRING_LEN(value),
-                   out->opts->esc_attr_ws ? xml_quote_esc_chars : xml_quote_chars);
+    dump_str_value(out, RSTRING_PTR(value), RSTRING_LEN(value), table);
     *out->cur++ = '"';
 
     return ST_CONTINUE;
+}
+
+// An attribute of an element, which follows the :attr_whitespace option.
+static int dump_gen_attr(VALUE key, VALUE value, VALUE ov) {
+    Out out = (Out)ov;
+
+    return dump_gen_attr_chars(key, value, out, out->opts->esc_attr_ws ? xml_quote_esc_chars : xml_quote_chars);
+}
+
+// An attribute of the XML declaration or of an instruction. No character
+// reference is expanded there, so white space is always written as it is.
+static int dump_gen_instruct_attr(VALUE key, VALUE value, VALUE ov) {
+    return dump_gen_attr_chars(key, value, (Out)ov, xml_quote_chars);
 }
 
 static void

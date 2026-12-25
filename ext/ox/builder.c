@@ -262,7 +262,8 @@ append_string(Builder b, const char *str, size_t size, const char *table, size_t
             }
             /* One byte the predicate flagged: an escape, an invalid character,
              * or a byte the table keeps unchanged ('"' and '\'' in the element
-             * table, and 0x09/0x0a/0x0d in every table).
+             * table, and 0x09/0x0a/0x0d in every table but
+             * xml_attr_esc_chars).
              */
             if (str < send) {
                 int fcnt = table[(unsigned char)*str];
@@ -736,6 +737,7 @@ static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
     long           buf_size = 0;
     int            fd;
     bool           check_io;
+    const char    *attr_chars;
     volatile VALUE v;
 
     if (1 > argc) {
@@ -761,6 +763,7 @@ static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
             buf_size = NUM2LONG(v);
         }
     }
+    attr_chars = attr_table(2 == argc ? argv[1] : Qnil);
     // Before fileno, as an object's own flush can open another file.
     flush_io(*argv);
     if (Qnil == (v = rb_funcall(*argv, ox_fileno_id, 0)) || 0 == (fd = FIX2INT(v))) {
@@ -769,7 +772,7 @@ static VALUE builder_io(int argc, VALUE *argv, VALUE self) {
     // Only an IO can be checked. Anything else that has a fileno, such as a
     // Tempfile, is written to as before.
     check_io = 0 < fd && RB_TYPE_P(*argv, T_FILE) && buf_io_fd(*argv) == fd;
-    rb       = new_builder(&b, fd, *argv, check_io, indent, attr_table(2 == argc ? argv[1] : Qnil), buf_size);
+    rb       = new_builder(&b, fd, *argv, check_io, indent, attr_chars, buf_size);
 
     if (rb_block_given_p()) {
         rb_yield(rb);

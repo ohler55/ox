@@ -68,6 +68,7 @@ class BuilderIoFlushTest < ::Test::Unit::TestCase
       end
     end
     assert_raise(Ox::ParseError) { Ox::Builder.io(io.new(1), indent: 'x') }
+    assert_raise(Ox::ParseError) { Ox::Builder.io(io.new(1), attr_whitespace: :bad) }
   end
 
   def test_flush_that_opens_another_file

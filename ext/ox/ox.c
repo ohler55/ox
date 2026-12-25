@@ -565,6 +565,9 @@ static VALUE sax_html_overlay(VALUE self) {
  * &#x0000; can not be read back. A string, limited to 10 characters, replaces it and the empty string drops it. This
  * covers text and attribute values. A comment, CDATA section, DOCTYPE or processing instruction expands no character
  * reference, so a character XML can not hold always raises there.
+ *   - _:attr_whitespace_ [:preserve|:escape] how to write a tab, newline, or return in an attribute value. :preserve,
+ * the default, writes it as it is, and most XML parsers read it back as a space. :escape writes a character reference
+ * such as &#xA; so that it is read back unchanged.
  *   - _:strip_namespace_ [nil|String|true|false] "" or false result in no namespace stripping. A string of "*" or true
  * will strip all namespaces. Any other non-empty string indicates that matching namespaces will be stripped.
  * - _:with_cdata_ [true|false] includes cdata in hash_load results
@@ -1615,6 +1618,8 @@ static VALUE to_xml(int argc, VALUE *argv, VALUE self) {
  * - +obj+ [Object] Object to serialize as an XML document String
  * - +options+ [Hash] formating options
  *   - *:indent* [Fixnum] format expected
+ *   - *:attr_whitespace* [:preserve|:escape] how to write a tab, newline, or return in an attribute value, default:
+ * :preserve
  *   - *:xsd_date* [true|false] use XSD date format if true, default: false
  *   - *:circular* [true|false] allow circular references, default: false
  *   - *:strict|:tolerant]* [ :effort effort to use when an undumpable object (e.g., IO) is encountered, default:
