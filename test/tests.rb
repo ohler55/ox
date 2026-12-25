@@ -148,6 +148,14 @@ class Func < Test::Unit::TestCase
     dump_and_load(1.000000000005, false)
   end
 
+  def test_float_17_digits
+    Ox.default_options = $ox_object_options
+    dump_and_load(0.1 + 0.2, false)
+    dump_and_load(-1234567.8901234567, false)
+    dump_and_load(Float::MAX, false)
+    assert_equal("<f>0.1</f>\n", Ox.dump(0.1, indent: 2))
+  end
+
   def test_string
     Ox.default_options = $ox_object_options
     dump_and_load('a string', false)
