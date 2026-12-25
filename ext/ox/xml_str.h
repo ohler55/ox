@@ -50,9 +50,10 @@ inline static void fast_memcpy16(void *dest, const void *src, size_t n) {
  * so a word none of whose bytes are in that set is entirely pass-through and
  * every one of its bytes is '1' in every table. The predicate below is that
  * union. It is deliberately a superset: '"' and '\'' are pass-through in
- * xml_element_chars, and 0x09, 0x0a and 0x0d are pass-through in every table,
- * but flagging them only sends those bytes to the byte loop, which copies them
- * through unchanged, so the output is identical. It must never miss a byte a
+ * xml_element_chars, and 0x09, 0x0a and 0x0d are pass-through in every table
+ * except the ones for :attr_whitespace => :escape, but flagging them only sends
+ * those bytes to the byte loop, which copies them through unchanged, so the
+ * output is identical. It must never miss a byte a
  * table would escape, which is why the whole escaped union is covered even
  * though no current table escapes '\''.
  */

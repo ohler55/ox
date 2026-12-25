@@ -112,6 +112,17 @@ static const char xml_quote_chars[257] = "\
 11111111111111111111111111111111\
 11111111111111111111111111111111";
 
+// The same as xml_quote_chars but with a tab, newline, and return escaped as well.
+static const char xml_quote_esc_chars[257] = "\
+:::::::::55::5::::::::::::::::::\
+11611151111111111111111111114141\
+11111111111111111111111111111111\
+11111111111111111111111111111111\
+11111111111111111111111111111111\
+11111111111111111111111111111111\
+11111111111111111111111111111111\
+11111111111111111111111111111111";
+
 static const char xml_element_chars[257] = "\
 :::::::::11::1::::::::::::::::::\
 11111151111111111111111111114141\
@@ -432,6 +443,9 @@ inline static void dump_str_value(Out out, const char *value, size_t size, const
                 case '\'': APPEND_CHARS_SMALL(out->cur, "&apos;", 6); break;
                 case '<': APPEND_CHARS_SMALL(out->cur, "&lt;", 4); break;
                 case '>': APPEND_CHARS_SMALL(out->cur, "&gt;", 4); break;
+                case '\t': APPEND_CHARS_SMALL(out->cur, "&#x9;", 5); break;
+                case '\n': APPEND_CHARS_SMALL(out->cur, "&#xA;", 5); break;
+                case '\r': APPEND_CHARS_SMALL(out->cur, "&#xD;", 5); break;
                 default:
                     // Must be one of the invalid characters.
                     if (NotSet == out->opts->allow_invalid) {
@@ -1297,7 +1311,10 @@ static int dump_gen_attr(VALUE key, VALUE value, VALUE ov) {
     *out->cur++ = ' ';
     fill_value(out, ks, klen);
     APPEND_CHARS_SMALL(out->cur, "=\"", 2);
-    dump_str_value(out, RSTRING_PTR(value), RSTRING_LEN(value), xml_quote_chars);
+    dump_str_value(out,
+                   RSTRING_PTR(value),
+                   RSTRING_LEN(value),
+                   out->opts->esc_attr_ws ? xml_quote_esc_chars : xml_quote_chars);
     *out->cur++ = '"';
 
     return ST_CONTINUE;
