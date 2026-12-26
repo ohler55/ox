@@ -315,7 +315,7 @@ module Ox
           when '<'
             match = 0 < index ? match[0..index - 1] : []
           when '>'
-            match = index <= match.size ? match[index + 1..-1] : []
+            match = index < match.size ? match[index + 1..-1] : []
           when '@'
             k, v = step[i..-2].split('=')
             if v
@@ -396,7 +396,7 @@ module Ox
           when '<'
             match = 0 < index ? match[0..index - 1] : []
           when '>'
-            match = index <= match.size ? match[index + 1..-1] : []
+            match = index < match.size ? match[index + 1..-1] : []
           when '@'
             k, v = step[i..-2].split('=')
             if v
