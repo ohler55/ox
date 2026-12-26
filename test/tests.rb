@@ -1403,6 +1403,15 @@ class Func < Test::Unit::TestCase
     assert_equal(['Kid2', 'Pamela'], nodes.map { |e| e.value } )
   end
 
+  def test_locate_qual_great_past_end
+    doc = Ox.parse(locate_xml)
+    [3, 4, 5].each do |i|
+      assert_equal([], doc.locate("Family/Pete/?[>#{i}]"))
+      doc.remove_children_by_path("Family/Pete/?[>#{i}]")
+    end
+    assert_equal(Ox.parse(locate_xml), doc)
+  end
+
   def test_locate_qual_last
     Ox.default_options = $ox_object_options
     doc = Ox.parse(locate_xml)
