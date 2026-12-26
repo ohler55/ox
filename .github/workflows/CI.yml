@@ -18,6 +18,7 @@ jobs:
         # Due to https://github.com/actions/runner/issues/849, we have to use quotes for '3.0'
         ruby:
           - head
+          - '4.1'
           - '4.0'
           - '3.4'
           - '3.3'
@@ -36,8 +37,10 @@ jobs:
         # ARM64 runners, which have no -latest label. Not Ruby 3.4 on Windows
         # ARM64: Ractors there crash now and then from a Ruby bug that 4.0 lacks.
         include:
+          - { os: ubuntu-arm, runner: ubuntu-26.04-arm, ruby: '4.1' }
           - { os: ubuntu-arm, runner: ubuntu-26.04-arm, ruby: '4.0' }
           - { os: windows-arm, runner: windows-11-arm, ruby: head }
+          - { os: windows-arm, runner: windows-11-arm, ruby: '4.1' }
           - { os: windows-arm, runner: windows-11-arm, ruby: '4.0' }
 
     runs-on: ${{ matrix.runner || format('{0}-latest', matrix.os) }}
