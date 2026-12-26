@@ -1412,6 +1412,12 @@ class Func < Test::Unit::TestCase
     assert_equal(Ox.parse(locate_xml), doc)
   end
 
+  def test_remove_children_by_path_qual_great
+    doc = Ox.parse(locate_xml)
+    doc.remove_children_by_path('Family/Pete/?[>1]')
+    assert_equal(['Kid1', 'Nicole'], doc.locate('Family/Pete/?').map { |e| e.value })
+  end
+
   def test_locate_qual_last
     Ox.default_options = $ox_object_options
     doc = Ox.parse(locate_xml)
