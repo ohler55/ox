@@ -1520,6 +1520,12 @@ class Func < Test::Unit::TestCase
     assert_equal(doc, Ox.parse(kid_doc))
   end
 
+  def test_remove_children_by_path_keeps_equal_siblings
+    doc = Ox.parse('<list><item>a</item><item>b</item><item>a</item></list>')
+    doc.remove_children_by_path('item[0]')
+    assert_equal(['b', 'a'], doc.nodes.map(&:text))
+  end
+
   def test_easy_attribute
     Ox.default_options = $ox_object_options
     doc = Ox.parse(easy_xml)
