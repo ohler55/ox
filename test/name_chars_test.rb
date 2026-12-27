@@ -27,12 +27,23 @@
 #
 # Issue #469 settled on the narrow rule, so what is refused is only what could
 # end the name where it is written -- a byte at or below a space, '<', '>',
-# '&', '/', '=', and '"' in an attribute name. A name that is odd but reads
-# back whole, '1abc' or 'a-b' or an element name holding a '"', still goes out.
+# '&', '/', '=', '?', and '"' in an attribute name. A name that is odd but
+# reads back whole, '1abc' or 'a-b' or an element name holding a '"', still
+# goes out.
 #
 # The first character of an element name is written right after the '<', so a
-# '!' or a '?' there starts a comment, a CDATA section, a DOCTYPE or an
-# instruction, and what follows is read as part of it.
+# '!' there starts a comment, a CDATA section or a DOCTYPE and what follows is
+# read as part of it.
+#
+# A '?' is read as the end of a name wherever one is written, since it is what
+# the '?>' of an instruction is read with, so it is refused at every offset of
+# an element and an attribute name rather than only at the first:
+#
+#   e = Ox::Element.new('r')
+#   e['a?b'] = '2'
+#   Ox.dump(e)                   #=> "\n<r a?b=\"2\"/>\n"
+#   Ox.parse(Ox.dump(e))         #=> Ox::ParseError: no attribute value
+#   Ox.sax_parse(h, ...)         #=> attr a => "", attr b => "2"   a different one
 
 $LOAD_PATH << File.join(File.dirname(__FILE__), '../lib')
 $LOAD_PATH << File.join(File.dirname(__FILE__), '../ext')
@@ -68,7 +79,7 @@ class NameCharsTest < ::Test::Unit::TestCase
   WRITERS = ELEMENT.merge(ATTRIBUTE).freeze
 
   # Ends the name in every position it is written in.
-  BOTH = ['<', '>', '&', '/', '=', ' ', "\t", "\n", "\r"].freeze
+  BOTH = ['<', '>', '&', '/', '=', '?', ' ', "\t", "\n", "\r"].freeze
 
   # An attribute value is written in double quotes, so only there.
   ATTR_ONLY = ['"'].freeze
@@ -118,21 +129,30 @@ class NameCharsTest < ::Test::Unit::TestCase
   end
 
   def test_an_element_name_can_not_start_other_markup
-    ['!--', '![CDATA[', '!DOCTYPE', '!a', '!', '?xml', '?'].each do |name|
+    ['!--', '![CDATA[', '!DOCTYPE', '!a', '!'].each do |name|
       ELEMENT.each do |where, w|
         e = assert_raise(Ox::SyntaxError, "#{where} #{name}") { w.call(name) }
         assert_equal("An element name can not start with '#{name[0]}'.", e.message, where)
       end
     end
     # A character that can not be in a name at all is reported first.
-    { "!a\0" => "'\\#x00' is not a valid XML character.", '?a b' => "'\\#x20' can not be used in an element name." }.each do |name, message|
-      ELEMENT.each do |where, w|
-        e = assert_raise(Ox::SyntaxError, "#{where} #{name.inspect}") { w.call(name) }
-        assert_equal(message, e.message, where)
-      end
+    ELEMENT.each do |where, w|
+      e = assert_raise(Ox::SyntaxError, where) { w.call("!a\0") }
+      assert_equal("'\\#x00' is not a valid XML character.", e.message, where)
     end
-    ['!a', '?a'].each do |name|
-      ATTRIBUTE.each { |where, w| assert_nothing_raised("#{where} #{name}") { w.call(name) } }
+    ATTRIBUTE.each { |where, w| assert_nothing_raised("#{where} !a") { w.call('!a') } }
+  end
+
+  # A '?' is not a case of starting other markup: it ends a name at any offset
+  # and in an attribute name too, so it reports as the byte rather than as a
+  # first character.
+  def test_a_question_mark_is_refused_at_every_offset
+    ['?xml', '?', 'a?b', 'a?', '?a b'].each do |name|
+      WRITERS.each do |where, w|
+        kind = where.include?('attribute') ? 'an attribute' : 'an element'
+        e = assert_raise(Ox::SyntaxError, "#{where} #{name.inspect}") { w.call(name) }
+        assert_equal("'?' can not be used in #{kind} name.", e.message, where)
+      end
     end
   end
 
@@ -167,7 +187,7 @@ class NameCharsTest < ::Test::Unit::TestCase
   def test_the_rule_holds_for_every_byte
     (0..255).each do |b|
       name = "a#{b.chr}b".dup.force_encoding('ASCII-8BIT')
-      elem = b <= 0x20 || ['<', '>', '&', '/', '='].include?(b.chr)
+      elem = b <= 0x20 || ['<', '>', '&', '/', '=', '?'].include?(b.chr)
       attr = elem || b.chr == '"'
       assert_equal(elem, refused? { Ox.dump(Ox::Element.new(name)) }, format('element %02x', b))
       assert_equal(attr, refused? { e = Ox::Element.new('r'); e[name] = '1'; Ox.dump(e) },
