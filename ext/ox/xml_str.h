@@ -186,16 +186,20 @@ inline static const unsigned char *xml_first_invalid(const unsigned char *str, s
 
 /* What a byte does to a name, in the same shape as the escape tables. '2' ends
  * a name wherever one is written - a byte at or below a space, either white
- * space or one XML can not hold at all, or one of the five characters a start
+ * space or one XML can not hold at all, or one of the six characters a start
  * tag is read with. '1' ends only an attribute name, the quote its value is
  * written in. '0' is a byte a name can hold.
+ *
+ * The '?' is one of the six: read_name_token() returns at it in both parsers,
+ * the same way it returns at a '=' or a '/', since it is what the "?>" of an
+ * instruction is read with.
  */
 #define XML_NAME_ELEMENT '2'
 #define XML_NAME_ATTR '1'
 
 static const char xml_name_chars[257] = "\
 22222222222222222222222222222222\
-20100020000000020000000000002220\
+20100020000000020000000000002222\
 00000000000000000000000000000000\
 00000000000000000000000000000000\
 00000000000000000000000000000000\

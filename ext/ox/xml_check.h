@@ -50,9 +50,10 @@ inline static void check_name_chars(const char *str, size_t size, bool attr) {
     if (0 == size) {
         rb_raise(ox_syntax_error_class, "%s name can not be empty.", attr ? "An attribute" : "An element");
     }
-    // "<!" starts a comment, a CDATA section or a DOCTYPE, and "<?" starts an
-    // instruction.
-    if (NULL == bad && !attr && ('!' == *str || '?' == *str)) {
+    // "<!" starts a comment, a CDATA section or a DOCTYPE. The "<?" of an
+    // instruction needs no case of its own: a '?' ends a name wherever one is
+    // written, so the table above answers for it at the first character too.
+    if (NULL == bad && !attr && '!' == *str) {
         rb_raise(ox_syntax_error_class, "An element name can not start with '%c'.", *str);
     }
     if (NULL == bad) {
