@@ -1129,6 +1129,12 @@ static char read_comment(SaxDrive dr) {
     struct _checkPt cp  = CHECK_PT_INIT;
     int64_t         start;
     bool            unterminated;
+    // HTML ends a comment at two sequences XML has no terminator for: a '>'
+    // that abruptly closes an empty comment ("<!-->" and "<!--->") and a
+    // "--!>". Hints are only set for HTML, where the rest of the parser reads
+    // them, so this is the same gate.
+    const bool html = NULL != dr->options.hints;
+    bool       bang = false;
 
     buf_backup(&dr->buf); /* back up to the start in case the cdata is empty */
     line = (long)(dr->buf.line);
@@ -1139,11 +1145,30 @@ static char read_comment(SaxDrive dr) {
     while (1) {
         c = buf_get(&dr->buf);
         switch (c) {
-        case '-': end++; break;
+        case '-':
+            // A '-' after a held "--!" starts a "-->" rather than carrying the
+            // old one on: the two dashes the '!' followed are content now.
+            end  = bang ? 1 : end + 1;
+            bang = false;
+            break;
         case '>':
+            // The "--!" is no more part of the comment than the "--" of a "-->".
+            if (bang) {
+                *(dr->buf.tail - 4) = '\0';
+                c                   = buf_get(&dr->buf);
+                goto CB;
+            }
             if (2 <= end) {
                 *(dr->buf.tail - 3) = '\0';
                 c                   = buf_get(&dr->buf);
+                goto CB;
+            }
+            // The '>' of a "<!-->" or a "<!--->": nothing but at most one dash
+            // came before it, so it closes an empty comment and the dash is
+            // not content either.
+            if (html && dr->buf.str + end == dr->buf.tail - 1) {
+                *dr->buf.str = '\0';
+                c            = buf_get(&dr->buf);
                 goto CB;
             }
             if (!buf_checkset(&cp)) {
@@ -1155,7 +1180,8 @@ static char read_comment(SaxDrive dr) {
             if (!buf_checkset(&cp)) {
                 buf_checkpoint(&dr->buf, &cp);
             }
-            end = 0;
+            end  = 0;
+            bang = false;
             break;
         case '\0':
             if (!buf_checkset(&cp)) {
@@ -1164,11 +1190,25 @@ static char read_comment(SaxDrive dr) {
             }
             unterm_span_set(&dr->buf, &dr->comment_span, start);
             goto UNTERMINATED;
+        case '!':
+            if (1 < end && !buf_checkset(&cp)) {
+                buf_checkpoint(&dr->buf, &cp);
+            }
+            // Hold the two dashes for the '>' above rather than let the '!'
+            // clear them. A second '!' is not part of a terminator.
+            if (html && 2 <= end && !bang) {
+                bang = true;
+            } else {
+                end  = 0;
+                bang = false;
+            }
+            break;
         default:
             if (1 < end && !buf_checkset(&cp)) {
                 buf_checkpoint(&dr->buf, &cp);
             }
-            end = 0;
+            end  = 0;
+            bang = false;
             break;
         }
         if (unterminated && buf_checkset(&cp)) {
