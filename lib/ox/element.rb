@@ -409,7 +409,9 @@ module Ox
           end
         end
         if (1 == path.size)
-          nodes.delete_if { |n| match.include?(n) }
+          located = {}.compare_by_identity
+          match.each { |n| located[n] = true }
+          nodes.delete_if { |n| located.key?(n) }
         elsif '*' == name
           match.each { |n| n.del_locate(path) if n.is_a?(Element) }
           match.each { |n| n.del_locate(path[1..-1]) if n.is_a?(Element) }
