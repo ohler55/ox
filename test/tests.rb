@@ -1302,10 +1302,16 @@ class Func < Test::Unit::TestCase
   end
 
   def test_locate_attr_value_with_equals
-    doc = Ox.parse('<r><a href="q" n="1"/><a href="q=1" n="2"/></r>')
+    doc = Ox.parse('<r><a href="q" n="1"/><a href="q=1" n="2"/><a href="q==" n="3"/><a href="" n="4"/><a n="5"/></r>')
     assert_equal(['2'], doc.locate('a[@href=q=1]').map { |e| e[:n] })
+    assert_equal(['3'], doc.locate('a[@href=q==]').map { |e| e[:n] })
+    assert_equal(['4'], doc.locate('a[@href=]').map { |e| e[:n] })
     doc.remove_children_by_path('a[@href=q=1]')
-    assert_equal(['1'], doc.locate('a').map { |e| e[:n] })
+    assert_equal(['1', '3', '4', '5'], doc.locate('a').map { |e| e[:n] })
+    doc.remove_children_by_path('a[@href=q==]')
+    assert_equal(['1', '4', '5'], doc.locate('a').map { |e| e[:n] })
+    doc.remove_children_by_path('a[@href=]')
+    assert_equal(['1', '5'], doc.locate('a').map { |e| e[:n] })
   end
 
   def test_locate_comment
