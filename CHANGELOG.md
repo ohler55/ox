@@ -2,6 +2,12 @@
 
 All changes to the Ox gem are documented here. Releases follow semantic versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- Fix `locate` and `remove_children_by_path` cutting an `[@key=value]` qualifier at a second `=` in the value.
+
 ## [2.14.30] - 2026-11-25
 
 ### Added

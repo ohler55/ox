@@ -1301,6 +1301,13 @@ class Func < Test::Unit::TestCase
     assert_equal([], nodes.map { |n| n.name })
   end
 
+  def test_locate_attr_value_with_equals
+    doc = Ox.parse('<r><a href="q" n="1"/><a href="q=1" n="2"/></r>')
+    assert_equal(['2'], doc.locate('a[@href=q=1]').map { |e| e[:n] })
+    doc.remove_children_by_path('a[@href=q=1]')
+    assert_equal(['1'], doc.locate('a').map { |e| e[:n] })
+  end
+
   def test_locate_comment
     Ox.default_options = $ox_object_options
     doc = Ox.parse(locate_xml)
