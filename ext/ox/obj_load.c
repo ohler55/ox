@@ -787,10 +787,14 @@ static void add_element(PInfo pi, const char *ename, Attr attrs, int hasChildren
         }
         break;
     case RangeCode:
-        h->obj = rb_ary_new_from_args(3, Qnil, Qnil, Qfalse);
-        if (0 != pi->circ_array) {
-            // The Range is only made in end_element(), so keep its id until then.
-            rb_ary_push(h->obj, ULONG2NUM(get_id_from_attrs(pi, attrs)));
+        if (0 == pi->circ_array) {
+            h->obj = rb_ary_new_from_args(3, Qnil, Qnil, Qfalse);
+        } else {
+            // The begin or end can refer back to the Range, so register it first.
+            VALUE range = rb_obj_alloc(rb_cRange);
+
+            circ_array_set(pi->circ_array, range, get_id_from_attrs(pi, attrs));
+            h->obj = rb_ary_new_from_args(4, Qnil, Qnil, Qfalse, range);
         }
         break;
     case RawCode:
@@ -886,13 +890,16 @@ static void end_element(PInfo pi, const char *ename) {
         } else if (Qundef == h->obj) {
             set_error(&pi->err, "Invalid element for object mode", pi->str, pi->s);
             return;
-        } else if (RangeCode == h->type) {  // Expect an array of 3 elements.
-            const VALUE  *ap = RARRAY_PTR(h->obj);
-            unsigned long id = (0 == pi->circ_array) ? 0 : NUM2ULONG(*(ap + 3));
+        } else if (RangeCode == h->type) {  // Expect an array of 3 elements, or 4 with the Range.
+            const VALUE *ap = RARRAY_PTR(h->obj);
 
-            h->obj = rb_range_new(*ap, *(ap + 1), Qtrue == *(ap + 2));
-            if (0 != pi->circ_array) {
-                circ_array_set(pi->circ_array, h->obj, id);
+            if (0 == pi->circ_array) {
+                h->obj = rb_range_new(*ap, *(ap + 1), Qtrue == *(ap + 2));
+            } else {
+                VALUE args[3] = {*ap, *(ap + 1), (Qtrue == *(ap + 2)) ? Qtrue : Qfalse};
+
+                h->obj = *(ap + 3);
+                rb_obj_call_init(h->obj, 3, args);
             }
         } else if (StructCode == h->type && T_ARRAY == rb_type(h->obj)) {
             VALUE args = h->obj;

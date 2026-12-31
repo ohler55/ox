@@ -134,6 +134,16 @@ class ObjLoadCircularTest < ::Test::Unit::TestCase
     assert_equal(victim, bag.instance_variable_get(:@c))
   end
 
+  def test_range_that_refers_to_itself_can_be_loaded
+    a     = [1]
+    range = (a..[2])
+    a << range
+
+    back = Ox.parse_obj(Ox.dump(range, circular: true))
+    assert_equal([2], back.end)
+    assert_same(back, back.begin[1])
+  end
+
   def test_dump_load_round_trip_preserves_sharing
     str = 'shared'
     bag = Bag.new(1, 2)
