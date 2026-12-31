@@ -102,6 +102,14 @@ class ObjLoadCircularTest < ::Test::Unit::TestCase
     assert_same(a[0], a[1])
   end
 
+  def test_range_can_be_referenced
+    range = ('a'..'b')
+
+    back = Ox.parse_obj(Ox.dump([range, range], circular: true))
+    assert_equal([range, range], back)
+    assert_same(back[0], back[1])
+  end
+
   # The table holds every object with an id until the parse ends, but GC did
   # not see it. Setting @a twice drops the first String from the tree, and a
   # full GC before the <p> collected it, so the reference came back as

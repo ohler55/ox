@@ -786,7 +786,13 @@ static void add_element(PInfo pi, const char *ename, Attr attrs, int hasChildren
             circ_array_set(pi->circ_array, h->obj, get_id_from_attrs(pi, attrs));
         }
         break;
-    case RangeCode: h->obj = rb_ary_new_from_args(3, Qnil, Qnil, Qfalse); break;
+    case RangeCode:
+        h->obj = rb_ary_new_from_args(3, Qnil, Qnil, Qfalse);
+        if (0 != pi->circ_array) {
+            // The Range is only made in end_element(), so keep its id until then.
+            rb_ary_push(h->obj, ULONG2NUM(get_id_from_attrs(pi, attrs)));
+        }
+        break;
     case RawCode:
         if (hasChildren) {
             h->obj = ox_parse(pi->s, pi->end - pi->s, ox_gen_callbacks, &pi->s, pi->options, &pi->err);
@@ -881,9 +887,13 @@ static void end_element(PInfo pi, const char *ename) {
             set_error(&pi->err, "Invalid element for object mode", pi->str, pi->s);
             return;
         } else if (RangeCode == h->type) {  // Expect an array of 3 elements.
-            const VALUE *ap = RARRAY_PTR(h->obj);
+            const VALUE  *ap = RARRAY_PTR(h->obj);
+            unsigned long id = (0 == pi->circ_array) ? 0 : NUM2ULONG(*(ap + 3));
 
             h->obj = rb_range_new(*ap, *(ap + 1), Qtrue == *(ap + 2));
+            if (0 != pi->circ_array) {
+                circ_array_set(pi->circ_array, h->obj, id);
+            }
         } else if (StructCode == h->type && T_ARRAY == rb_type(h->obj)) {
             VALUE args = h->obj;
             VALUE init = rb_funcall(rb_cRange, rb_intern("instance_method"), 1, ID2SYM(rb_intern("initialize")));
