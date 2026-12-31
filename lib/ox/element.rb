@@ -317,7 +317,7 @@ module Ox
           when '>'
             match = index < match.size ? match[index + 1..-1] : []
           when '@'
-            k, v = step[i..-2].split('=')
+            k, v = step[i..-2].split('=', 2)
             if v
               match = match.select { |n| n.is_a?(Element) && (v == n.attributes[k.to_sym] || v == n.attributes[k]) }
             else
@@ -398,7 +398,7 @@ module Ox
           when '>'
             match = index < match.size ? match[index + 1..-1] : []
           when '@'
-            k, v = step[i..-2].split('=')
+            k, v = step[i..-2].split('=', 2)
             if v
               match = match.select { |n| n.is_a?(Element) && (v == n.attributes[k.to_sym] || v == n.attributes[k]) }
             else
