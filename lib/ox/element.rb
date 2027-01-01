@@ -283,6 +283,10 @@ module Ox
           else
             i += 1
           end
+          if ['+', '-', '<', '>'].include?(qual)
+            digits = step[i..-2]
+            raise InvalidPath.new(path) unless digits =~ /\A\d+\z/
+          end
           index = step[i..-2].to_i
         end
         if ['?', '*'].include?(name)
@@ -363,6 +367,10 @@ module Ox
             qual = '+'
           else
             i += 1
+          end
+          if ['+', '-', '<', '>'].include?(qual)
+            digits = step[i..-2]
+            raise InvalidPath.new(path) unless digits =~ /\A\d+\z/
           end
           index = step[i..-2].to_i
         end
