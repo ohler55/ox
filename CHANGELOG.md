@@ -4,6 +4,10 @@ All changes to the Ox gem are documented here. Releases follow semantic versioni
 
 ## [Unreleased]
 
+### Added
+
+- Add a `:permitted_classes` option that limits the classes a document may name in object mode.
+
 ### Fixed
 
 - Fix `locate` and `remove_children_by_path` cutting an `[@key=value]` qualifier at a second `=` in the value.

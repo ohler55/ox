@@ -137,6 +137,7 @@ typedef struct _options {
     struct _hints *html_hints;       // html hints
     VALUE          attr_key_mod;
     VALUE          element_key_mod;
+    VALUE          permitted_classes;  // Hash with the names object mode may use as keys, or nil for any
     rb_encoding   *rb_enc;
 } *Options;
 

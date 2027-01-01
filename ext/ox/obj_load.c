@@ -82,6 +82,22 @@ static VALUE const_missing(VALUE mod, const char *name) {
     return rb_funcall(mod, ox_const_missing_id, 1, sym);
 }
 
+// Called before a name is looked up, so that a name that is not permitted can
+// not load a file, call const_missing, or define a class.
+static bool class_permitted_p(const char *name, PInfo pi) {
+    VALUE permitted = pi->options->permitted_classes;
+    char  msg[96];
+
+    if (Qnil == permitted ||
+        Qundef != rb_hash_lookup2(permitted, rb_enc_str_new_cstr(name, rb_utf8_encoding()), Qundef)) {
+        return true;
+    }
+    snprintf(msg, sizeof(msg), "Class '%.60s' is not permitted", name);
+    set_error(&pi->err, msg, pi->str, pi->s);
+
+    return false;
+}
+
 inline static VALUE resolve_classname(VALUE mod, const char *class_name, Effort effort, VALUE base_class) {
     VALUE clas;
     ID    ci = existing_id(class_name);
@@ -216,11 +232,14 @@ static bool struct_name_probe_p(const char *name, ID id) {
 }
 #endif
 
-inline static VALUE structname2obj(const char *name) {
+inline static VALUE structname2obj(const char *name, PInfo pi) {
     const char *s = strchr(name, ':');
     VALUE       ost;
     ID          id = 0;
 
+    if (!class_permitted_p(name, pi)) {
+        return Qundef;
+    }
     if (NULL == s) {
         id = existing_id(name);
     } else {
@@ -245,6 +264,11 @@ inline static VALUE structname2obj(const char *name) {
     // values crash and Ruby 4.1 aborts on a class that is not a struct. Raise
     // TypeError for both, as <o> does for a value that is not a class.
     Check_Type(ost, T_CLASS);
+    // The lookup above is in Struct and drops the first part of the name, so it
+    // can find another class than the one that was named.
+    if (!class_permitted_p(rb_class2name(ost), pi)) {
+        return Qundef;
+    }
     rb_struct_s_members(ost);
     return rb_struct_alloc_noinit(ost);
 }
@@ -288,6 +312,10 @@ static void check_class_or_module(VALUE clas, const char *part) {
 static VALUE classname2class(const char *name, PInfo pi, VALUE base_class) {
     VALUE clas;
 
+    // The cache is shared with loads that permit other classes.
+    if (!class_permitted_p(name, pi)) {
+        return Qundef;
+    }
     if (Qundef == (clas = slot_cache_get(ox_class_cache, name))) {
         char        class_name[1024];
         char       *s;
@@ -368,10 +396,10 @@ static VALUE get_obj_from_attrs(Attr a, PInfo pi, VALUE base_class) {
     return Qundef;
 }
 
-static VALUE get_struct_from_attrs(Attr a) {
+static VALUE get_struct_from_attrs(Attr a, PInfo pi) {
     for (; 0 != a->name; a++) {
         if ('c' == *a->name && '\0' == *(a->name + 1)) {
-            return structname2obj(a->value);
+            return structname2obj(a->value, pi);
         }
     }
     return Qundef;
@@ -825,9 +853,11 @@ static void add_element(PInfo pi, const char *ename, Attr attrs, int hasChildren
         break;
     case StructCode:
         // Returns Qundef with no c attribute and, unlike the helpers above, does
-        // not set the error itself. The Qundef reached rb_struct_aset().
-        if (Qundef == (h->obj = get_struct_from_attrs(attrs))) {
-            set_error(&pi->err, "Invalid element for object mode", pi->str, pi->s);
+        // not set the error itself for that. The Qundef reached rb_struct_aset().
+        if (Qundef == (h->obj = get_struct_from_attrs(attrs, pi))) {
+            if (!err_has(&pi->err)) {
+                set_error(&pi->err, "Invalid element for object mode", pi->str, pi->s);
+            }
             return;
         }
         if (0 != pi->circ_array) {

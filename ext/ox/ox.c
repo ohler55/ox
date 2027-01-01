@@ -174,6 +174,7 @@ static VALUE with_instruct_sym;
 static VALUE with_xml_sym;
 static VALUE xsd_date_sym;
 static VALUE element_key_mod_sym;
+static VALUE permitted_classes_sym;
 
 static ID encoding_id;
 static ID has_key_id;
@@ -206,6 +207,7 @@ struct _options ox_default_options = {
     NULL,          // html_hints
     Qnil,          // attr_key_mod;
     Qnil,          // element_key_mod;
+    Qnil,          // permitted_classes;
     0              // rb_enc
 };
 
@@ -378,6 +380,7 @@ static VALUE hints_to_overlay(Hints hints) {
  * growth of the symbol (intern) table.
  * - _:element_key_mod_ [Proc|nil] converts element keys on parse if not nil
  * - _:attr_key_mod_ [Proc|nil] converts attribute keys on parse if not nil
+ * - _:permitted_classes_ [Array|nil] names of the classes a document may name in object mode, nil for any
  * - _:skip_ [:skip_none|:skip_return|:skip_white|:skip_off] determines how to handle white space in text
  * - _:smart_ [true|false|nil] flag indicating the SAX parser uses hints if available (use with html)
  * - _:convert_special_ [true|false|nil] flag indicating special characters like &lt; are converted with the SAX parser
@@ -437,6 +440,11 @@ static VALUE get_def_opts(VALUE self) {
                  (Yes == ox_default_options.sym_keys) ? Qtrue : ((No == ox_default_options.sym_keys) ? Qfalse : Qnil));
     rb_hash_aset(opts, attr_key_mod_sym, ox_default_options.attr_key_mod);
     rb_hash_aset(opts, element_key_mod_sym, ox_default_options.element_key_mod);
+    rb_hash_aset(opts,
+                 permitted_classes_sym,
+                 (Qnil == ox_default_options.permitted_classes)
+                     ? Qnil
+                     : rb_funcall(ox_default_options.permitted_classes, ox_keys_id, 0));
     rb_hash_aset(opts,
                  smart_sym,
                  (Yes == ox_default_options.smart) ? Qtrue : ((No == ox_default_options.smart) ? Qfalse : Qnil));
@@ -540,6 +548,39 @@ static VALUE sax_html_overlay(VALUE self) {
     return hints_to_overlay(ox_hints_html());
 }
 
+// Turns the :permitted_classes option into a Hash with the names as keys. It is
+// matched by name so that a name that is not permitted is turned away before it
+// is looked up, which could load a file or call const_missing.
+static VALUE permitted_class_names(VALUE v) {
+    volatile VALUE names;
+    long           i;
+
+    if (Qnil == v) {
+        return Qnil;
+    }
+    Check_Type(v, T_ARRAY);
+    names = rb_hash_new();
+    for (i = 0; i < RARRAY_LEN(v); i++) {
+        VALUE name = rb_ary_entry(v, i);
+
+        if (RB_TYPE_P(name, T_CLASS) || RB_TYPE_P(name, T_MODULE)) {
+            name = rb_mod_name(name);
+        }
+        if (!RB_TYPE_P(name, T_STRING)) {
+            rb_raise(ox_parse_error_class,
+                     ":permitted_classes must be an Array of named classes, modules, or Strings.\n");
+        }
+        // A plain String, since the keys can be shared between Ractors.
+        rb_hash_aset(names, rb_enc_str_new(RSTRING_PTR(name), RSTRING_LEN(name), rb_enc_get(name)), Qtrue);
+        RB_GC_GUARD(name);
+    }
+#if HAVE_RB_EXT_RACTOR_SAFE
+    return rb_ractor_make_shareable(names);
+#else
+    return rb_obj_freeze(names);
+#endif
+}
+
 /* call-seq: default_options=(opts)
  *
  * Sets the default options for load and dump.
@@ -558,6 +599,8 @@ static VALUE sax_html_overlay(VALUE self) {
  *   - _:symbolize_keys_ [true|false|nil] symbolize element attribute keys or leave as Strings
  *   - _:element_key_mod_ [Proc|nil] converts element keys on parse if not nil
  *   - _:attr_key_mod_ [Proc|nil] converts attribute keys on parse if not nil
+ *   - _:permitted_classes_ [Array|nil] the classes, modules, or names of them that a document may name in object mode,
+ * nil for any. Unchanged if the key is not there. See load().
  *   - _:skip_ [:skip_none|:skip_return|:skip_white|:skip_off] determines how to handle white space in text
  *   - _:smart_ [true|false|nil] flag indicating the SAX parser uses hints if available (use with html)
  *   - _:invalid_replace_ [nil|false|String] what to do with a character XML can not hold on dump. false, the default,
@@ -594,8 +637,13 @@ static VALUE set_def_opts(VALUE self, VALUE opts) {
     VALUE            v;
     VALUE            holder = Qnil;
     Hints            hints  = NULL;
+    volatile VALUE   permitted;
 
     Check_Type(opts, T_HASH);
+
+    // A call that does not mention the permitted classes must not lift them.
+    permitted = rb_hash_lookup2(opts, permitted_classes_sym, Qundef);
+    permitted = (Qundef == permitted) ? ox_default_options.permitted_classes : permitted_class_names(permitted);
 
     // The to_str of an overlay key can raise or call Ox.default_options= again,
     // so the new table is set up before any default changes and swapped in
@@ -805,6 +853,7 @@ static VALUE set_def_opts(VALUE self, VALUE opts) {
 
     ox_default_options.element_key_mod = rb_hash_lookup2(opts, element_key_mod_sym, ox_default_options.element_key_mod);
     ox_default_options.attr_key_mod    = rb_hash_lookup2(opts, attr_key_mod_sym, ox_default_options.attr_key_mod);
+    ox_default_options.permitted_classes = permitted;
     RB_GC_GUARD(holder);
 
     return Qnil;
@@ -816,7 +865,8 @@ static VALUE set_def_opts(VALUE self, VALUE opts) {
  * Object of the type represented by the XML. This function expects an
  * optimized XML formated String. For other formats use the more generic
  * Ox.load() method.  Raises an exception if the XML is malformed or the
- * classes specified in the file are not valid.
+ * classes specified in the file are not valid. The :permitted_classes of
+ * Ox.default_options apply here too.
  * - +xml+ [String] XML String in optimized Object format.
  * *return* [Object] deserialized Object.
  */
@@ -973,6 +1023,8 @@ static int load_options_cb(VALUE k, VALUE v, VALUE opts) {
         copts->element_key_mod = v;
     } else if (attr_key_mod_sym == k) {
         copts->attr_key_mod = v;
+    } else if (permitted_classes_sym == k) {
+        copts->permitted_classes = permitted_class_names(v);
     } else if (convert_special_sym == k) {
         copts->convert_special = (Qfalse != v);
     } else if (no_empty_sym == k) {
@@ -1118,6 +1170,10 @@ static VALUE load(char *xml, size_t len, int argc, VALUE *argv, VALUE self, VALU
  *     - _:strict_ - raise an NameError for missing classes and modules
  *     - _:tolerant_ - return nil for missing classes and modules
  *     - _:auto_define_ - auto define missing classes and modules
+ *   - *:permitted_classes* [Array|nil] the classes, modules, or names of them that the document may name in object
+ * mode, default: nil for any. Any other name raises an Ox::ParseError and is never looked up or defined. The core types
+ * that have an element of their own, such as String, Array, Hash, Range, and Time, are always permitted. For a
+ * document that is not trusted another mode is safer still.
  *   - *:trace* [Fixnum] trace level as a Fixnum, default: 0 (silent)
  *   - *:symbolize_keys* [true|false|nil] symbolize element attribute keys or leave as Strings
  *   - *:invalid_replace* [nil|false|String] what to do with a character XML can not hold on dump. false, the default,
@@ -1184,6 +1240,10 @@ static VALUE load_str(int argc, VALUE *argv, VALUE self) {
  *     - _:strict_ - raise an NameError for missing classes and modules
  *     - _:tolerant_ - return nil for missing classes and modules
  *     - _:auto_define_ - auto define missing classes and modules
+ *   - *:permitted_classes* [Array|nil] the classes, modules, or names of them that the document may name in object
+ * mode, default: nil for any. Any other name raises an Ox::ParseError and is never looked up or defined. The core types
+ * that have an element of their own, such as String, Array, Hash, Range, and Time, are always permitted. For a
+ * document that is not trusted another mode is safer still.
  *   - *:trace* [Fixnum] trace level as a Fixnum, default: 0 (silent)
  *   - *:symbolize_keys* [true|false|nil] symbolize element attribute keys or leave as Strings
  *   - *:invalid_replace* [nil|false|String] what to do with a character XML can not hold on dump. false, the default,
@@ -1862,6 +1922,8 @@ void Init_ox(void) {
     rb_gc_register_address(&effort_sym);
     element_key_mod_sym = ID2SYM(rb_intern("element_key_mod"));
     rb_gc_register_address(&element_key_mod_sym);
+    permitted_classes_sym = ID2SYM(rb_intern("permitted_classes"));
+    rb_gc_register_address(&permitted_classes_sym);
     escape_sym = ID2SYM(rb_intern("escape"));
     rb_gc_register_address(&escape_sym);
     generic_sym = ID2SYM(rb_intern("generic"));
@@ -1996,6 +2058,7 @@ void Init_ox(void) {
     // Ox.default_options= keeps the Procs only here.
     rb_gc_register_address(&ox_default_options.attr_key_mod);
     rb_gc_register_address(&ox_default_options.element_key_mod);
+    rb_gc_register_address(&ox_default_options.permitted_classes);
 
     slot_cache_new(&ox_class_cache);
 
