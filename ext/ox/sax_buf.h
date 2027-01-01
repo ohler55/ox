@@ -31,6 +31,7 @@ typedef struct _buf {
         VALUE       io;
         const char *str;
     } in;
+    VALUE             src;               /* frozen String that owns the bytes of in.str */
     size_t            str_remaining_len; /* bytes of in.str still to copy, the length strlen() gave at init */
     bool              eof;               /* a read found the end of the input */
     int64_t           head_off;          /* where head is in the input, past what shifting dropped */

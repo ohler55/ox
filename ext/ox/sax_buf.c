@@ -28,23 +28,28 @@ static int   read_from_fd(Buf buf);
 static int   read_from_io_partial(Buf buf);
 static int   read_from_str(Buf buf);
 
+// The handler can change the String while it is parsed, which frees or reuses
+// its bytes. The frozen String shares them and keeps them as they are now.
+static void init_str(Buf buf, VALUE str) {
+    StringValue(str);
+    buf->src               = rb_str_new_frozen(str);
+    buf->read_func         = read_from_str;
+    buf->in.str            = RSTRING_PTR(buf->src);
+    buf->str_remaining_len = strlen(buf->in.str);
+}
+
 void ox_sax_buf_init(Buf buf, VALUE io) {
     volatile VALUE io_class = rb_obj_class(io);
     VALUE          rfd;
 
+    buf->src               = Qnil;
     buf->str_remaining_len = 0;
     buf->eof               = false;
     buf->head_off          = 0;
     if (rb_cString == io_class) {
-        buf->read_func         = read_from_str;
-        buf->in.str            = StringValuePtr(io);
-        buf->str_remaining_len = strlen(buf->in.str);
+        init_str(buf, io);
     } else if (ox_stringio_class == io_class && 0 == FIX2INT(rb_funcall2(io, ox_pos_id, 0, 0))) {
-        volatile VALUE s = rb_funcall2(io, ox_string_id, 0, 0);
-
-        buf->read_func         = read_from_str;
-        buf->in.str            = StringValuePtr(s);
-        buf->str_remaining_len = strlen(buf->in.str);
+        init_str(buf, rb_funcall2(io, ox_string_id, 0, 0));
     } else if (rb_cFile == io_class && Qnil != (rfd = rb_funcall(io, ox_fileno_id, 0))) {
         buf->read_func = read_from_fd;
         buf->in.fd     = FIX2INT(rfd);
