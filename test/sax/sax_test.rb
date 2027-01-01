@@ -946,6 +946,48 @@ encoding = "UTF-8" ?>},
                   ], AllSax, convert_special: true)
   end
 
+  # The input is read 4KB at a time, so most of it is still to be read when the
+  # first element is reported.
+  def sax_change_input(input, string)
+    handler = StartSax.new
+    handler.define_singleton_method(:start_element) do |name|
+      super(name)
+      next unless :top == name
+
+      yield
+      # takes the memory the String had
+      @fill = Array.new(20) { ' ' * string.bytesize }
+    end
+    Ox.sax_parse(handler, input)
+    assert_equal([[:start_element, :top]] + ([[:start_element, :item]] * 1000), handler.calls)
+  end
+
+  def test_sax_string_changed_by_handler
+    Ox.default_options = $ox_sax_options
+    xml = '<top>' + ('<item/>' * 1000) + '</top>'
+    string = xml + "\n"
+    sax_change_input(string, xml) do
+      string.replace('')
+      GC.start
+    end
+    string = xml + "\n"
+    sax_change_input(string, xml) { string.replace('') }
+    string = xml + "\n"
+    sax_change_input(string, xml) { string << xml }
+  end
+
+  def test_sax_stringio_changed_by_handler
+    Ox.default_options = $ox_sax_options
+    xml = '<top>' + ('<item/>' * 1000) + '</top>'
+    io = StringIO.new(xml + "\n")
+    sax_change_input(io, xml) do
+      io.string = +''
+      GC.start
+    end
+    io = StringIO.new(xml + "\n")
+    sax_change_input(io, xml) { io.truncate(0) }
+  end
+
   def test_sax_implied_encoding
     Ox.default_options = $ox_sax_options
     if RUBY_VERSION.start_with?('1.8') || RUBY_DESCRIPTION.start_with?('rubinius 2.0.0dev')

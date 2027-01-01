@@ -7,6 +7,7 @@ All changes to the Ox gem are documented here. Releases follow semantic versioni
 ### Fixed
 
 - Fix `locate` and `remove_children_by_path` cutting an `[@key=value]` qualifier at a second `=` in the value.
+- Fix `Ox.sax_parse` and `Ox.sax_html` reading freed memory when a handler changes the String or the StringIO that is parsed.
 
 ## [2.14.30] - 2026-11-25
 

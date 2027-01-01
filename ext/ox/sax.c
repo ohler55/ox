@@ -84,6 +84,7 @@ static void mark_stack_cb(void *ptr) {
         Nv       nv;
 
         rb_gc_mark(dr->value_obj);
+        rb_gc_mark(dr->buf.src);
         for (nv = stack->head; nv < stack->tail; nv++) {
             rb_gc_mark(nv->val);
         }
