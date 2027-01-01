@@ -3,7 +3,9 @@
  * All rights reserved.
  */
 
+#include <ctype.h>
 #include <errno.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -210,13 +212,26 @@ static VALUE sax_value_as_sym(VALUE self) {
  */
 static VALUE sax_value_as_f(VALUE self) {
     SaxDrive dr;
+    char    *end;
+    double   v;
 
     dr = value_drive(self);
 
     if ('\0' == *dr->buf.str) {
         return Qnil;
     }
-    return rb_float_new(strtod(dr->buf.str, 0));
+    errno = 0;
+    v     = strtod(dr->buf.str, &end);
+    if (end == dr->buf.str) {
+        rb_raise(ox_arg_error_class, "Not a valid Float.\n");
+    }
+    while (isspace((unsigned char)*end)) {
+        end++;
+    }
+    if ('\0' != *end || !isfinite(v)) {
+        rb_raise(ox_arg_error_class, "Not a valid Float.\n");
+    }
+    return rb_float_new(v);
 }
 
 /* call-seq: as_i()
@@ -241,6 +256,9 @@ static VALUE sax_value_as_i(VALUE self) {
         s++;
     } else if ('+' == *s) {
         s++;
+    }
+    if ('\0' == *s) {
+        rb_raise(ox_arg_error_class, "Not a valid Fixnum.\n");
     }
     for (; '\0' != *s; s++) {
         if ('0' <= *s && *s <= '9') {
