@@ -176,6 +176,42 @@ class XsdTimeTest < ::Test::Unit::TestCase
     assert_equal(t.to_i, Ox.parse_obj(xml).to_i)
   end
 
+  def test_a_truncated_time_falls_through_to_ruby
+    ['2020-', '2020-01-0'].each do |doc|
+      assert_raise(ArgumentError, doc) { sax_time("<t>#{doc}</t>") }
+    end
+    with_tz('JST-9') do
+      ['2020-01-05T0', '2020-01-05T09:', '2020-01-05T09:08:0', '2020-01-05T09:08:07.',
+       '2020-01-05T09:08:07.0+05:3'].each do |doc|
+        assert_equal(Time.parse(doc), sax_time("<t>#{doc}</t>"), doc)
+      end
+    end
+  end
+
+  def test_an_out_of_range_field_falls_through_to_ruby
+    ['2020-00-01T00:00:00.0+00:00', '2020-13-01T00:00:00.0+00:00',
+     '2020-01-00T00:00:00.0+00:00', '2020-01-32T00:00:00.0+00:00',
+     '2020-01-01T25:00:00.0+00:00', '2020-01-01T24:01:00.0+00:00',
+     '2020-01-01T24:00:01.0+00:00', '2020-01-01T00:60:00.0+00:00',
+     '2020-01-01T00:00:61.0+00:00', '2020-01-01T00:00:00.0+24:00'].each do |doc|
+      assert_raise(ArgumentError, doc) { sax_time("<t>#{doc}</t>") }
+    end
+  end
+
+  def test_short_fields_and_the_end_of_the_day_still_load
+    with_tz('JST-9') do
+      {
+        '2020-01-05T09:08:07.0+5:00' => '2020-01-05T04:08:07Z',
+        '2020-01-05T09:08:07.0+5:0' => '2020-01-05T04:08:07Z',
+        '2020-01-05 9:08:07.0' => '2020-01-05T09:08:07Z',
+        '2020-01-01T24:00:00.0' => '2020-01-02T00:00:00Z',
+        '2016-12-31T23:59:60.0' => '2017-01-01T00:00:00Z'
+      }.each do |doc, want|
+        assert_equal(Time.parse(want), sax_time("<t>#{doc}</t>"), doc)
+      end
+    end
+  end
+
   def test_a_malformed_time_still_falls_through_to_ruby
     assert_raise(ArgumentError) { Ox.parse_obj('<t>not a time</t>') }
   end
