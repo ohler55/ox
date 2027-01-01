@@ -170,6 +170,7 @@ module Ox
 
       found = []
       pa = path.split('/')
+      check_qualifiers(pa)
       if '*' == path[0]
         # a bit of a hack but it allows self to be checked as well
         e = Element.new('')
@@ -203,7 +204,11 @@ module Ox
     #
     # - +path+ [String] path to the Nodes to locate
     def remove_children_by_path(path)
-      del_locate(path.split('/')) unless path.nil?
+      unless path.nil?
+        pa = path.split('/')
+        check_qualifiers(pa)
+        del_locate(pa)
+      end
       self
     end
 
@@ -306,9 +311,6 @@ module Ox
         else
           match = nodes.select { |e| e.is_a?(Element) and name == e.name }
         end
-        if !qual.nil? && !%w[+ - < > @].include?(qual)
-          raise InvalidPath.new(path)
-        end
         unless qual.nil? or match.empty?
           case qual
           when '+'
@@ -390,9 +392,6 @@ module Ox
         else
           match = nodes.select { |e| e.is_a?(Element) and name == e.name }
         end
-        if !qual.nil? && !%w[+ - < > @].include?(qual)
-          raise InvalidPath.new(path)
-        end
         unless qual.nil? or match.empty?
           case qual
           when '+'
@@ -428,6 +427,16 @@ module Ox
     end
 
     private
+
+    # Raises InvalidPath if any step has an invalid qualifier, whether or
+    # not anything matches that step.
+    def check_qualifiers(path)
+      path.each_with_index do |step, i|
+        next if step.start_with?('@') || !step.include?('[')
+
+        raise InvalidPath.new(path[i..-1]) unless step.match?(/\A[^\[]*\[[-+<>@0-9]/)
+      end
+    end
 
     # Builds an enumerator for use in `#each` call
     #

@@ -1320,6 +1320,12 @@ class Func < Test::Unit::TestCase
     assert_raise(Ox::InvalidPath) { doc.locate('Kid[zzz]') }
     assert_raise(Ox::InvalidPath) { doc.locate('Kid[]') }
     assert_raise(Ox::InvalidPath) { doc.remove_children_by_path('Kid[zzz]') }
+    assert_raise(Ox::InvalidPath) { doc.remove_children_by_path('Kid[]') }
+    # an earlier step matching nothing does not hide the invalid qualifier
+    assert_raise(Ox::InvalidPath) { doc.locate('Nope/Kid[zzz]') }
+    assert_raise(Ox::InvalidPath) { doc.remove_children_by_path('Nope/Kid[zzz]') }
+    assert_raise(Ox::InvalidPath) { doc.locate('*/Kid[zzz]') }
+    assert_raise(Ox::InvalidPath) { doc.remove_children_by_path('*/Kid[zzz]') }
     assert_equal([], doc.locate('Kid[0]'))
     assert_equal(['Kid1'], doc.locate('Family/Pete/?[0]').map { |n| n.value })
   end
