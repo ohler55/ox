@@ -24,8 +24,8 @@ module Ox
     # - +m+ [Symbol] method symbol
     # *return* [Boolean] true for any method that matches an instance variable
     # reader, otherwise false.
-    def respond_to?(m)
-      return true if super
+    def respond_to?(m, include_private = false)
+      return true if super(m, include_private)
 
       at_m = ('@' + m.to_s).to_sym
       instance_variables.include?(at_m)
