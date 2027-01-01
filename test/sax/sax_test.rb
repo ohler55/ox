@@ -954,7 +954,7 @@ encoding = "UTF-8" ?>},
       super(name)
       next unless :top == name
 
-      yield(string)
+      yield
       # takes the memory the String had
       @fill = Array.new(20) { ' ' * string.bytesize }
     end
@@ -965,6 +965,11 @@ encoding = "UTF-8" ?>},
   def test_sax_string_changed_by_handler
     Ox.default_options = $ox_sax_options
     xml = '<top>' + ('<item/>' * 1000) + '</top>'
+    string = xml + "\n"
+    sax_change_input(string, xml) do
+      string.replace('')
+      GC.start
+    end
     string = xml + "\n"
     sax_change_input(string, xml) { string.replace('') }
     string = xml + "\n"
