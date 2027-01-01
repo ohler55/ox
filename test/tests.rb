@@ -117,6 +117,13 @@ class Func < Test::Unit::TestCase
     Ox.default_options = $ox_object_options
   end
 
+  def test_bag_respond_to_include_private
+    bag = Ox::Bag.new(:@x => 1)
+    assert(bag.respond_to?(:x))
+    assert(bag.respond_to?(:x, true))
+    assert(!bag.respond_to?(:missing, true))
+  end
+
   def test_nil
     Ox.default_options = $ox_object_options
     dump_and_load(nil, false)
