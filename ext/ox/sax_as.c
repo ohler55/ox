@@ -3,6 +3,7 @@
  * All rights reserved.
  */
 
+#include <ctype.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -209,14 +210,34 @@ static VALUE sax_value_as_sym(VALUE self) {
  * *return* value as an Float.
  */
 static VALUE sax_value_as_f(VALUE self) {
-    SaxDrive dr;
+    SaxDrive       dr;
+    volatile VALUE rs;
+    char          *s;
+    char          *end;
+    double         v;
 
     dr = value_drive(self);
+    s  = dr->buf.str;
 
-    if ('\0' == *dr->buf.str) {
+    if ('\0' == *s) {
         return Qnil;
     }
-    return rb_float_new(strtod(dr->buf.str, 0));
+    if (dr->options.convert_special && NULL != strchr(s, '&')) {
+        rs = rb_str_new2(s);
+        s  = RSTRING_PTR(rs);
+        ox_sax_collapse_special(dr, s, dr->buf.pos, dr->buf.line, dr->buf.col);
+    }
+    v = strtod(s, &end);
+    if (end == s) {
+        rb_raise(ox_arg_error_class, "Not a valid Float.\n");
+    }
+    while (isspace((unsigned char)*end)) {
+        end++;
+    }
+    if ('\0' != *end) {
+        rb_raise(ox_arg_error_class, "Not a valid Float.\n");
+    }
+    return rb_float_new(v);
 }
 
 /* call-seq: as_i()
@@ -241,6 +262,9 @@ static VALUE sax_value_as_i(VALUE self) {
         s++;
     } else if ('+' == *s) {
         s++;
+    }
+    if ('\0' == *s) {
+        rb_raise(ox_arg_error_class, "Not a valid Fixnum.\n");
     }
     for (; '\0' != *s; s++) {
         if ('0' <= *s && *s <= '9') {
