@@ -297,7 +297,11 @@ static VALUE sax_value_as_bool(VALUE self) {
     SaxDrive dr;
 
     dr = value_drive(self);
-    return (0 == strcasecmp("true", dr->buf.str)) ? Qtrue : Qfalse;
+    if ('\0' == *dr->buf.str) {
+        return Qnil;
+    }
+    // XML Schema boolean values are true, false, 1 and 0.
+    return (0 == strcasecmp("true", dr->buf.str) || 0 == strcmp("1", dr->buf.str)) ? Qtrue : Qfalse;
 }
 
 /* call-seq: empty()

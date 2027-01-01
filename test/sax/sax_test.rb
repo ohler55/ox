@@ -1066,6 +1066,12 @@ encoding = "UTF-8" ?>},
     handler = TypeSax.new(:as_bool)
     Ox.sax_parse(handler, StringIO.new(%{<top>true</top>}))
     assert_equal(true, handler.item)
+    Ox.sax_parse(handler, StringIO.new(%{<top>1</top>}))
+    assert_equal(true, handler.item)
+    Ox.sax_parse(handler, StringIO.new(%{<top>0</top>}))
+    assert_equal(false, handler.item)
+    Ox.sax_parse(handler, StringIO.new(%{<top>false</top>}))
+    assert_equal(false, handler.item)
   end
 
   def test_sax_value_nil
@@ -1121,6 +1127,10 @@ encoding = "UTF-8" ?>},
     handler = TypeSax.new(nil)
     Ox.sax_parse(handler, StringIO.new(%{<top as_bool="true"/>}))
     assert_equal(true, handler.item)
+    Ox.sax_parse(handler, StringIO.new(%{<top as_bool="1"/>}))
+    assert_equal(true, handler.item)
+    Ox.sax_parse(handler, StringIO.new(%{<top as_bool=""/>}))
+    assert_equal(nil, handler.item)
   end
 
   def test_sax_attr_value_nil
