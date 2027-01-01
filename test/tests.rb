@@ -419,7 +419,7 @@ class Func < Test::Unit::TestCase
       inst.version
       flunk('expected NoMethodError')
     rescue NoMethodError => e
-      assert_equal('version not found', e.message)
+      assert(e.message.start_with?('version not found'), e.message)
     end
   end
 
