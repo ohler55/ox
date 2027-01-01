@@ -113,6 +113,11 @@ static VALUE parse_xsd_time(const char *text) {
             }
             v = 10 * v + (long)(c - '0');
         }
+        // A field needs a digit, and only the fraction may be cut short by the
+        // end of the text, because the offset is optional.
+        if (tp->cnt == i || ('\0' == c && '+' != tp->end)) {
+            return Qnil;
+        }
         // The fraction is the only field terminated by the offset sign, and the
         // sign is the only place the offset's direction is written down.
         if ('+' == tp->end) {
@@ -130,6 +135,16 @@ static VALUE parse_xsd_time(const char *text) {
             return Qnil;
         }
         *cp++ = v;
+    }
+    // The civil conversion normalises out-of-range fields instead of
+    // rejecting them, so "2020-99-99T99:99:99.999+99:99" used to come
+    // back as a date in 2028. An xsd time with a month of 99 is not a
+    // time at all; let the caller fall back.
+    // 24:00:00 is the end of the day.
+    if (cargs[1] < 1 || 12 < cargs[1] || cargs[2] < 1 || 31 < cargs[2] || 24 < cargs[3] ||
+        (24 == cargs[3] && (0 != cargs[4] || 0 != cargs[5])) || 59 < cargs[4] || 60 < cargs[5] || 14 < cargs[7] ||
+        59 < cargs[8] || (14 == cargs[7] && 0 != cargs[8])) {
+        return Qnil;
     }
     offset = cargs[7] * 3600 + cargs[8] * 60;
     if (neg) {
