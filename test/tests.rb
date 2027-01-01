@@ -1314,6 +1314,16 @@ class Func < Test::Unit::TestCase
     assert_equal(['1', '5'], doc.locate('a').map { |e| e[:n] })
   end
 
+  def test_locate_invalid_qualifier_without_match
+    Ox.default_options = $ox_object_options
+    doc = Ox.parse(locate_xml)
+    assert_raise(Ox::InvalidPath) { doc.locate('Kid[zzz]') }
+    assert_raise(Ox::InvalidPath) { doc.locate('Kid[]') }
+    assert_raise(Ox::InvalidPath) { doc.remove_children_by_path('Kid[zzz]') }
+    assert_equal([], doc.locate('Kid[0]'))
+    assert_equal(['Kid1'], doc.locate('Family/Pete/?[0]').map { |n| n.value })
+  end
+
   def test_locate_comment
     Ox.default_options = $ox_object_options
     doc = Ox.parse(locate_xml)

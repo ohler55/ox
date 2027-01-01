@@ -306,6 +306,9 @@ module Ox
         else
           match = nodes.select { |e| e.is_a?(Element) and name == e.name }
         end
+        if !qual.nil? && !%w[+ - < > @].include?(qual)
+          raise InvalidPath.new(path)
+        end
         unless qual.nil? or match.empty?
           case qual
           when '+'
@@ -386,6 +389,9 @@ module Ox
           end
         else
           match = nodes.select { |e| e.is_a?(Element) and name == e.name }
+        end
+        if !qual.nil? && !%w[+ - < > @].include?(qual)
+          raise InvalidPath.new(path)
         end
         unless qual.nil? or match.empty?
           case qual
