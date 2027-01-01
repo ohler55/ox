@@ -1456,6 +1456,13 @@ class Func < Test::Unit::TestCase
     # valid qualifiers still work
     assert_equal(['Pamela'], doc.locate('Family/Pete/?[-1]').map { |e| e.value })
     assert_equal(['Nicole'], doc.locate('Family/Pete/?[1]').map { |e| e.value })
+    # an integer with a space or a sign is not junk
+    assert_equal(doc.locate('Family/Pete/?[>0]'), doc.locate('Family/Pete/?[> 0]'))
+    assert_equal(doc.locate('Family/Pete/?'), doc.locate('Family/Pete/?[>-1]'))
+    doc.remove_children_by_path('Family/Pete/?[> 0]')
+    assert_equal(['Kid1'], doc.locate('Family/Pete/?').map { |e| e.value })
+    doc.remove_children_by_path('Family/Pete/?[>-1]')
+    assert_equal([], doc.locate('Family/Pete/?'))
   end
 
   def test_locate_attr_match

@@ -285,7 +285,7 @@ module Ox
           end
           if ['+', '-', '<', '>'].include?(qual)
             digits = step[i..-2]
-            raise InvalidPath.new(path) unless digits =~ /\A\d+\z/
+            raise InvalidPath.new(path) unless Integer(digits, 10, exception: false)
           end
           index = step[i..-2].to_i
         end
@@ -370,7 +370,7 @@ module Ox
           end
           if ['+', '-', '<', '>'].include?(qual)
             digits = step[i..-2]
-            raise InvalidPath.new(path) unless digits =~ /\A\d+\z/
+            raise InvalidPath.new(path) unless Integer(digits, 10, exception: false)
           end
           index = step[i..-2].to_i
         end
