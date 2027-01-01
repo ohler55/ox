@@ -44,7 +44,7 @@ module Ox
     # _raise_ [NoMethodError] if no match is found
     def method_missing(id, *args, &block)
       ids = id.to_s
-      if instance_variable_defined?(:@attributes)
+      if instance_variable_defined?(:@attributes) && !@attributes.nil?
         return @attributes[id] if @attributes.has_key?(id)
         return @attributes[ids] if @attributes.has_key?(ids)
       end
