@@ -80,7 +80,7 @@ static void dump_time_thin(Out out, VALUE obj);
 static void dump_time_xsd(Out out, VALUE obj);
 static int  dump_hash(VALUE key, VALUE value, VALUE ov);
 
-static int is_xml_friendly(const uchar *str, int len, const char *table);
+static int is_xml_friendly(const uchar *str, long len, const char *table);
 
 static const char hex_chars[17] = "0123456789abcdef";
 
@@ -134,7 +134,7 @@ static const char xml_element_chars[257] = "\
 11111111111111111111111111111111\
 11111111111111111111111111111111";
 
-inline static int is_xml_friendly(const uchar *str, int len, const char *table) {
+inline static int is_xml_friendly(const uchar *str, long len, const char *table) {
     for (; 0 < len; str++, len--) {
         if ('1' != table[*str]) {
             return 0;
@@ -163,13 +163,13 @@ static Type obj_class_code(VALUE obj) {
     case T_FIXNUM: return FixnumCode;
     case T_FLOAT: return FloatCode;
     case T_STRING:
-        return (is_xml_friendly((uchar *)StringValuePtr(obj), (int)RSTRING_LEN(obj), xml_element_chars)) ? StringCode
-                                                                                                         : String64Code;
+        return (is_xml_friendly((uchar *)StringValuePtr(obj), RSTRING_LEN(obj), xml_element_chars)) ? StringCode
+                                                                                                    : String64Code;
     case T_SYMBOL: {
         volatile VALUE sym = rb_sym2str(obj);
 
-        return (is_xml_friendly((uchar *)RSTRING_PTR(sym), (int)RSTRING_LEN(sym), xml_element_chars)) ? SymbolCode
-                                                                                                      : Symbol64Code;
+        return (is_xml_friendly((uchar *)RSTRING_PTR(sym), RSTRING_LEN(sym), xml_element_chars)) ? SymbolCode
+                                                                                                 : Symbol64Code;
     }
     case T_DATA: return (rb_cTime == clas) ? TimeCode : ((ox_date_class == clas) ? DateCode : 0);
     case T_STRUCT: return (rb_cRange == clas) ? RangeCode : StructCode;
@@ -689,7 +689,7 @@ static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
     struct _element e;
     VALUE           prev_obj = out->obj;
     char            value_buf[64];
-    int             cnt;
+    long            cnt;
 
     if (MAX_DEPTH < depth) {
         rb_raise(rb_eSysStackError, "maximum depth exceeded");
@@ -722,13 +722,13 @@ static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
         if (0 != out->circ_cache && check_circular(out, obj, &e)) {
             break;
         }
-        cnt      = (int)RARRAY_LEN(obj);
+        cnt      = RARRAY_LEN(obj);
         e.type   = ArrayCode;
         e.closed = (0 >= cnt);
         out->w_start(out, &e);
         if (!e.closed) {
-            int i;
-            int d2 = depth + 1;
+            long i;
+            int  d2 = depth + 1;
 
             // Ruby code run for an element can shrink obj, so check the
             // length and read the element again on each pass.
@@ -742,7 +742,7 @@ static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
         if (0 != out->circ_cache && check_circular(out, obj, &e)) {
             break;
         }
-        cnt      = (int)RHASH_SIZE(obj);
+        cnt      = (long)RHASH_SIZE(obj);
         e.type   = HashCode;
         e.closed = (0 >= cnt);
         out->w_start(out, &e);
@@ -794,7 +794,7 @@ static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
             break;
         }
         str = StringValuePtr(obj);
-        cnt = (int)RSTRING_LEN(obj);
+        cnt = RSTRING_LEN(obj);
 #if USE_B64
         if (is_xml_friendly((uchar *)str, cnt)) {
             e.type = StringCode;
@@ -826,7 +826,7 @@ static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
         volatile VALUE rsym = rb_sym2str(obj);
         const char    *sym  = RSTRING_PTR(rsym);
 
-        cnt = (int)RSTRING_LEN(rsym);
+        cnt = RSTRING_LEN(rsym);
 #if USE_B64
         if (is_xml_friendly((uchar *)sym, cnt)) {
             e.type = SymbolCode;
@@ -968,7 +968,7 @@ static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
             out->w_end(out, &e);
         } else { /* Object */
             e.type   = (Qtrue == rb_obj_is_kind_of(obj, rb_eException)) ? ExceptionCode : ObjectCode;
-            cnt      = (int)rb_ivar_count(obj);
+            cnt      = (long)rb_ivar_count(obj);
             e.closed = (0 >= cnt);
             out->w_start(out, &e);
             if (0 < cnt) {
@@ -986,7 +986,7 @@ static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
         volatile VALUE rs = rb_funcall2(obj, ox_inspect_id, 0, 0);
         const char    *s  = StringValuePtr(rs);
 
-        cnt    = (int)RSTRING_LEN(rs);
+        cnt    = RSTRING_LEN(rs);
         e.type = RegexpCode;
         out->w_start(out, &e);
 #if USE_B64

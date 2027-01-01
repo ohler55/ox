@@ -29,9 +29,9 @@ static uchar s_digits[257] = "\
 \x58\x58\x58\x58\x58\x58\x58\x58\x58\x58\x58\x58\x58\x58\x58\x58\
 \x58\x58\x58\x58\x58\x58\x58\x58\x58\x58\x58\x58\x58\x58\x58\x58";
 
-void to_base64(const uchar *src, int len, char *b64) {
+void to_base64(const uchar *src, long len, char *b64) {
     const uchar *end3;
-    int          len3 = len % 3;
+    int          len3 = (int)(len % 3);
     uchar        b1, b2, b3;
 
     end3 = src + (len - len3);
