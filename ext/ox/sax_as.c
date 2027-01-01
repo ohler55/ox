@@ -114,8 +114,9 @@ static VALUE parse_xsd_time(const char *text) {
             v = 10 * v + (long)(c - '0');
         }
         // A field needs a digit, and only the fraction may be cut short by the
-        // end of the text, because the offset is optional.
-        if (tp->cnt == i || ('\0' == c && '+' != tp->end)) {
+        // end of the text, because the offset is optional. The offset minutes may
+        // also be a single zero, as in "+5:0".
+        if (tp->cnt == i || ('\0' == c && '+' != tp->end && ('\0' != tp->end || 0 != v))) {
             return Qnil;
         }
         // The fraction is the only field terminated by the offset sign, and the
