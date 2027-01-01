@@ -48,7 +48,7 @@ module Ox
         return @attributes[id] if @attributes.has_key?(id)
         return @attributes[ids] if @attributes.has_key?(ids)
       end
-      raise NoMethodError.new("#{ids} not found", name)
+      raise NoMethodError.new("#{ids} not found", id)
     end
   end # HasAttrs
 end # Ox
