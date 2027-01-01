@@ -19,5 +19,9 @@ module Ox
       other.value == value
     end
     alias == eql?
+
+    def hash
+      [self.class, value].hash
+    end
   end # Node
 end # Ox

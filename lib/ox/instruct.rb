@@ -30,5 +30,9 @@ module Ox
       true
     end
     alias == eql?
+
+    def hash
+      [self.class, value, attributes, content].hash
+    end
   end # Instruct
 end # Ox

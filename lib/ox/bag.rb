@@ -67,6 +67,10 @@ module Ox
     end
     alias == eql?
 
+    def hash
+      [self.class, instance_variables.sort.map { |v| [v, instance_variable_get(v)] }].hash
+    end
+
     # Define a new class based on the Ox::Bag class. This is used internally in
     # the Ox module and is available to service wrappers that receive XML
     # requests that include Objects of Classes not defined in the storage

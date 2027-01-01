@@ -87,6 +87,10 @@ module Ox
     end
     alias == eql?
 
+    def hash
+      [self.class, value, attributes, nodes].hash
+    end
+
     # Returns the first String in the elements nodes array or nil if there is
     # no String node.
     def text
