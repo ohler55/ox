@@ -277,7 +277,7 @@ module Ox
     # - +parsed+ [Array] steps parsed so far
     # - +found+ [Array] matching nodes
     def locate_from(pos, path, parsed, found)
-      kind, name, qual, arg, index = (parsed[pos] ||= parse_step(path, pos))
+      kind, name, qual, arg = (parsed[pos] ||= parse_step(path, pos))
       if :attribute == kind
         if instance_variable_defined?(:@attributes)
           sym_name = name.to_sym
@@ -311,15 +311,15 @@ module Ox
         unless qual.nil? or match.empty?
           case qual
           when '+'
-            match = index < match.size ? [match[index]] : []
+            match = arg < match.size ? [match[arg]] : []
           when '-'
-            match = index <= match.size ? [match[-index]] : []
+            match = arg <= match.size ? [match[-arg]] : []
           when '<'
-            match = 0 < index ? match[0..index - 1] : []
+            match = 0 < arg ? match[0..arg - 1] : []
           when '>'
-            match = index < match.size ? match[index + 1..-1] : []
+            match = arg < match.size ? match[arg + 1..-1] : []
           when '@'
-            k, v = arg.split('=', 2)
+            k, v = arg
             if v
               match = match.select { |n| n.is_a?(Element) && (v == n.attributes[k.to_sym] || v == n.attributes[k]) }
             else
@@ -428,9 +428,9 @@ module Ox
 
     private
 
-    # Parses a step into its kind, its name, the qualifier, the text after the
-    # qualifier, and that text as a number. Only the kind and the name are given
-    # for a step without a qualifier.
+    # Parses a step into its kind, its name, the qualifier, and what follows the
+    # qualifier, which is a number or the name and the value of an attribute. Only
+    # the kind and the name are given for a step without a qualifier.
     #
     # - +path+ [Array] array of steps in a path
     # - +pos+ [Integer] index of the step to parse
@@ -454,10 +454,15 @@ module Ox
         i += 1
       end
       arg = step[i..-2]
-      numeric = ['+', '-', '<', '>'].include?(qual)
-      raise InvalidPath.new(path[pos..-1]) if numeric && !Integer(arg, 10, exception: false)
+      case qual
+      when '+', '-', '<', '>'
+        arg = Integer(arg, 10, exception: false)
+        raise InvalidPath.new(path[pos..-1]) unless arg
+      when '@'
+        arg = arg.split('=', 2)
+      end
 
-      step_kind(name).push(qual, arg, arg.to_i)
+      step_kind(name).push(qual, arg)
     end
 
     def step_kind(name)
