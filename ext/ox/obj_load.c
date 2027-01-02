@@ -1041,14 +1041,14 @@ static void end_element(PInfo pi, const char *ename) {
                 }
                 break;
             case RationalCode: {
-                if (Qundef == h->obj || RUBY_T_FIXNUM != rb_type(h->obj)) {
+                if (Qundef == h->obj || !RB_INTEGER_TYPE_P(h->obj)) {
                     set_error(&pi->err, "Invalid object format", pi->str, pi->s);
                     return;
                 }
                 if (Qundef == ph->obj) {
                     ph->obj = h->obj;
                 } else {
-                    if (Qundef == ph->obj || RUBY_T_FIXNUM != rb_type(ph->obj)) {
+                    if (Qundef == ph->obj || !RB_INTEGER_TYPE_P(ph->obj)) {
                         set_error(&pi->err, "Corrupt parse stack, container is wrong type", pi->str, pi->s);
                         return;
                     }
