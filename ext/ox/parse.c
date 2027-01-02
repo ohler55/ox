@@ -976,25 +976,19 @@ inline static uint64_t text_bytes_of_interest(const char *s, bool fold) {
 /* Offset of the lowest flagged byte, which is the first byte of the word that
  * has to go through the switch below. Only ever called with a non-zero mask.
  */
-inline static int text_first_of_interest(const char *s, uint64_t mask) {
+inline static int text_first_of_interest(uint64_t mask) {
 #if defined(__GNUC__) || defined(__clang__)
 #if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
-    (void)s;
     return (int)(__builtin_clzll(mask) >> 3);
 #else
-    (void)s;
     return (int)(__builtin_ctzll(mask) >> 3);
 #endif
 #else
-    int i;
+    unsigned char bytes[8];
+    int           i;
 
-    (void)mask;
-    for (i = 0; i < 8; i++) {
-        unsigned char u = (unsigned char)s[i];
-
-        if (u <= 0x20 || '&' == u || '<' == u) {
-            break;
-        }
+    memcpy(bytes, &mask, 8);
+    for (i = 0; 0 == bytes[i]; i++) {
     }
     return i;
 #endif
@@ -1008,7 +1002,7 @@ static char *plain_text_end(char *s, const char *end, bool fold) {
         uint64_t mask = text_bytes_of_interest(s, fold);
 
         if (0 != mask) {
-            return s + text_first_of_interest(s, mask);
+            return s + text_first_of_interest(mask);
         }
     }
     for (; s < end; s++) {
@@ -1084,7 +1078,7 @@ static void read_text(PInfo pi) {
              */
             memcpy(b, pi->s, 8);
             if (0 != mask) {
-                int n = text_first_of_interest(pi->s, mask);
+                int n = text_first_of_interest(mask);
 
                 b += n;
                 pi->s += n;
