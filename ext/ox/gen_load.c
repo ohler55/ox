@@ -115,11 +115,8 @@ static void create_prolog_doc(PInfo pi, const char *target, Attr attrs) {
             sym = rb_str_intern(rb_str_new2(attrs->name));
             rb_hash_aset(ah, sym, rb_str_new2(attrs->value));
         } else {
-            volatile VALUE rstr = rb_str_new2(attrs->name);
+            volatile VALUE rstr = ox_enc_str_new_cstr(attrs->name, pi->options->rb_enc);
 
-            if (0 != pi->options->rb_enc) {
-                rb_enc_associate(rstr, pi->options->rb_enc);
-            }
             rb_hash_aset(ah, rstr, rb_str_new2(attrs->value));
         }
         if (0 == strcmp("encoding", attrs->name)) {
@@ -200,11 +197,8 @@ static void nomode_instruct(PInfo pi, const char *target, Attr attrs, const char
 
 static void add_doctype(PInfo pi, const char *docType) {
     VALUE n = rb_obj_alloc(ox_doctype_clas);
-    VALUE s = rb_str_new2(docType);
+    VALUE s = ox_enc_str_new_cstr(docType, pi->options->rb_enc);
 
-    if (0 != pi->options->rb_enc) {
-        rb_enc_associate(s, pi->options->rb_enc);
-    }
     rb_ivar_set(n, ox_at_value_id, s);
     if (helper_stack_empty(&pi->helpers)) { /* top level object */
         create_doc(pi);
@@ -214,11 +208,8 @@ static void add_doctype(PInfo pi, const char *docType) {
 
 static void add_comment(PInfo pi, const char *comment) {
     VALUE n = rb_obj_alloc(ox_comment_clas);
-    VALUE s = rb_str_new2(comment);
+    VALUE s = ox_enc_str_new_cstr(comment, pi->options->rb_enc);
 
-    if (0 != pi->options->rb_enc) {
-        rb_enc_associate(s, pi->options->rb_enc);
-    }
     rb_ivar_set(n, ox_at_value_id, s);
     if (helper_stack_empty(&pi->helpers)) { /* top level object */
         create_doc(pi);
@@ -228,11 +219,8 @@ static void add_comment(PInfo pi, const char *comment) {
 
 static void add_cdata(PInfo pi, const char *cdata, size_t len) {
     VALUE n = rb_obj_alloc(ox_cdata_clas);
-    VALUE s = rb_str_new2(cdata);
+    VALUE s = ox_enc_str_new_cstr(cdata, pi->options->rb_enc);
 
-    if (0 != pi->options->rb_enc) {
-        rb_enc_associate(s, pi->options->rb_enc);
-    }
     rb_ivar_set(n, ox_at_value_id, s);
     if (helper_stack_empty(&pi->helpers)) { /* top level object */
         create_doc(pi);
@@ -241,11 +229,8 @@ static void add_cdata(PInfo pi, const char *cdata, size_t len) {
 }
 
 static void add_text(PInfo pi, char *text, size_t len, int closed) {
-    VALUE s = rb_str_new(text, len);
+    VALUE s = ox_enc_str_new(text, len, pi->options->rb_enc);
 
-    if (0 != pi->options->rb_enc) {
-        rb_enc_associate(s, pi->options->rb_enc);
-    }
     if (helper_stack_empty(&pi->helpers)) { /* top level object */
         create_doc(pi);
     }
@@ -254,13 +239,15 @@ static void add_text(PInfo pi, char *text, size_t len, int closed) {
 
 static void add_element(PInfo pi, const char *ename, Attr attrs, int hasChildren) {
     VALUE e;
-    VALUE s = rb_str_new2(ename);
+    VALUE s;
 
-    if (Qnil != pi->options->element_key_mod) {
-        s = rb_funcall(pi->options->element_key_mod, ox_call_id, 1, s);
-    }
-    if (0 != pi->options->rb_enc) {
-        rb_enc_associate(s, pi->options->rb_enc);
+    if (Qnil == pi->options->element_key_mod) {
+        s = ox_enc_str_new_cstr(ename, pi->options->rb_enc);
+    } else {
+        s = rb_funcall(pi->options->element_key_mod, ox_call_id, 1, rb_str_new2(ename));
+        if (0 != pi->options->rb_enc) {
+            rb_enc_associate(s, pi->options->rb_enc);
+        }
     }
     e = rb_obj_alloc(ox_element_clas);
     rb_ivar_set(e, ox_at_value_id, s);
@@ -277,10 +264,7 @@ static void add_element(PInfo pi, const char *ename, Attr attrs, int hasChildren
             } else {
                 sym = ox_str_intern(attrs->name, strlen(attrs->name), NULL);
             }
-            s = rb_str_new2(attrs->value);
-            if (0 != pi->options->rb_enc) {
-                rb_enc_associate(s, pi->options->rb_enc);
-            }
+            s = ox_enc_str_new_cstr(attrs->value, pi->options->rb_enc);
             rb_hash_aset(ah, sym, s);
         }
         rb_ivar_set(e, ox_attributes_id, ah);
@@ -308,17 +292,11 @@ static void end_element(PInfo pi, const char *ename) {
 
 static void add_instruct(PInfo pi, const char *name, Attr attrs, const char *content) {
     VALUE inst;
-    VALUE s = rb_str_new2(name);
+    VALUE s = ox_enc_str_new_cstr(name, pi->options->rb_enc);
     VALUE c = Qnil;
 
     if (0 != content) {
-        c = rb_str_new2(content);
-    }
-    if (0 != pi->options->rb_enc) {
-        rb_enc_associate(s, pi->options->rb_enc);
-        if (0 != content) {
-            rb_enc_associate(c, pi->options->rb_enc);
-        }
+        c = ox_enc_str_new_cstr(content, pi->options->rb_enc);
     }
     inst = rb_obj_alloc(ox_instruct_clas);
     rb_ivar_set(inst, ox_at_value_id, s);
@@ -337,10 +315,7 @@ static void add_instruct(PInfo pi, const char *name, Attr attrs, const char *con
             } else {
                 sym = ox_str_intern(attrs->name, strlen(attrs->name), NULL);
             }
-            s = rb_str_new2(attrs->value);
-            if (0 != pi->options->rb_enc) {
-                rb_enc_associate(s, pi->options->rb_enc);
-            }
+            s = ox_enc_str_new_cstr(attrs->value, pi->options->rb_enc);
             rb_hash_aset(ah, sym, s);
         }
         rb_ivar_set(inst, ox_attributes_id, ah);

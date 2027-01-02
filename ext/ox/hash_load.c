@@ -52,9 +52,6 @@ static void add_str(PInfo pi, VALUE s) {
     Helper         parent = helper_stack_peek(&pi->helpers);
     volatile VALUE a;
 
-    if (0 != pi->options->rb_enc) {
-        rb_enc_associate(s, pi->options->rb_enc);
-    }
     switch (parent->type) {
     case NoCode:
         parent->obj  = s;
@@ -72,19 +69,11 @@ static void add_str(PInfo pi, VALUE s) {
 }
 
 static void add_text(PInfo pi, char *text, size_t len, int closed) {
-    VALUE s = rb_str_new(text, len);
-    if (0 != pi->options->rb_enc) {
-        rb_enc_associate(s, pi->options->rb_enc);
-    }
-    add_str(pi, s);
+    add_str(pi, ox_enc_str_new(text, len, pi->options->rb_enc));
 }
 
 static void add_cdata(PInfo pi, const char *text, size_t len) {
-    VALUE s = rb_str_new2(text);
-    if (0 != pi->options->rb_enc) {
-        rb_enc_associate(s, pi->options->rb_enc);
-    }
-    add_str(pi, s);
+    add_str(pi, ox_enc_str_new_cstr(text, pi->options->rb_enc));
 }
 
 static bool ascii_only(const char *s) {
@@ -148,19 +137,13 @@ static void add_element(PInfo pi, const char *ename, Attr attrs, int hasChildren
         volatile VALUE a;
 
         for (; 0 != attrs->name; attrs++) {
-            key = rb_str_new2(attrs->name);
-            if (0 != pi->options->rb_enc) {
-                rb_enc_associate(key, pi->options->rb_enc);
-            }
+            key = ox_enc_str_new_cstr(attrs->name, pi->options->rb_enc);
             if (Qnil != pi->options->attr_key_mod) {
                 key = rb_funcall(pi->options->attr_key_mod, ox_call_id, 1, key);
             } else if (Yes == pi->options->sym_keys) {
                 key = rb_str_intern(key);
             }
-            val = rb_str_new2(attrs->value);
-            if (0 != pi->options->rb_enc) {
-                rb_enc_associate(val, pi->options->rb_enc);
-            }
+            val = ox_enc_str_new_cstr(attrs->value, pi->options->rb_enc);
             rb_hash_aset(h, key, val);
         }
         a = rb_ary_new();
