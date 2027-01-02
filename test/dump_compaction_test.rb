@@ -42,13 +42,14 @@ class DumpCompactionTest < Test::Unit::TestCase
     assert_equal(10, compacted)
   end
 
+  # Leaves free slots of the same size for the name to move to. The expand_heap
+  # option does that too, but on Ruby 3.2 it makes the heap 1.7 times larger on
+  # every call.
   def compact
-    # Ruby 3.2 renamed double_heap to expand_heap.
-    if Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.2')
-      GC.verify_compaction_references(expand_heap: true, toward: :empty)
-    else
-      GC.verify_compaction_references(double_heap: true, toward: :empty)
-    end
+    strings = Array.new(50_000) { |i| "@name_of_the_regexp#{i}" }
+    strings.select!.with_index { |_, i| (i % 10).zero? }
+    GC.start
+    GC.verify_compaction_references(toward: :empty)
   rescue NotImplementedError
     omit('GC compaction is not supported here')
   end
