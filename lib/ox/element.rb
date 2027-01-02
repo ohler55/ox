@@ -266,42 +266,31 @@ module Ox
     # - +path+ [Array] array of steps in a path
     # - +found+ [Array] matching nodes
     def alocate(path, found)
-      step = path[0]
-      if step.start_with?('@') # attribute
-        raise InvalidPath.new(path) unless 1 == path.size
+      locate_from(0, path, [], found)
+    end
 
+    # Matches the steps of the path from pos on. The elements visited share the
+    # parsed steps, so that each step is parsed only once.
+    #
+    # - +pos+ [Integer] index of the step to match
+    # - +path+ [Array] array of steps in a path
+    # - +parsed+ [Array] steps parsed so far
+    # - +found+ [Array] matching nodes
+    def locate_from(pos, path, parsed, found)
+      kind, name, qual, arg, index = (parsed[pos] ||= parse_step(path, pos))
+      if :attribute == kind
         if instance_variable_defined?(:@attributes)
-          step = step[1..-1]
-          sym_step = step.to_sym
+          sym_name = name.to_sym
           @attributes.each do |k, v|
-            found << v if ('?' == step or k == step or k == sym_step)
+            found << v if ('?' == name or k == name or k == sym_name)
           end
         end
       else # element name
-        if (i = step.index('[')).nil? # just name
-          name = step
-          qual = nil
-        else
-          name = step[0..i-1]
-          raise InvalidPath.new(path) unless step.end_with?(']')
-
-          i += 1
-          qual = step[i..i] # step[i] would be better but some rubies (jruby, ree, rbx) take that as a Fixnum.
-          if qual.between?('0', '9')
-            qual = '+'
-          else
-            i += 1
-          end
-          if ['+', '-', '<', '>'].include?(qual)
-            digits = step[i..-2]
-            raise InvalidPath.new(path) unless Integer(digits, 10, exception: false)
-          end
-          index = step[i..-2].to_i
-        end
-        if ['?', '*'].include?(name)
+        case kind
+        when :any, :descendants
           match = nodes
-        elsif '^' == name[0..0] # 1.8.7 thinks name[0] is a fixnum
-          case name[1..-1]
+        when :class
+          case name
           when 'Element'
             match = nodes.select { |e| e.is_a?(Element) }
           when 'String', 'Text'
@@ -330,26 +319,25 @@ module Ox
           when '>'
             match = index < match.size ? match[index + 1..-1] : []
           when '@'
-            k, v = step[i..-2].split('=', 2)
+            k, v = arg.split('=', 2)
             if v
               match = match.select { |n| n.is_a?(Element) && (v == n.attributes[k.to_sym] || v == n.attributes[k]) }
             else
               match = match.select { |n| n.is_a?(Element) && (n.attributes[k.to_sym] || n.attributes[k]) }
             end
           else
-            raise InvalidPath.new(path)
+            raise InvalidPath.new(path[pos..-1])
           end
         end
-        if (1 == path.size)
+        if (path.size == pos + 1)
           match.each { |n| found << n }
-        elsif '*' == name
-          match.each { |n| n.alocate(path, found) if n.is_a?(Element) }
-          match.each { |n| n.alocate(path[1..-1], found) if n.is_a?(Element) }
         else
-          match.each { |n| n.alocate(path[1..-1], found) if n.is_a?(Element) }
+          match.each { |n| n.locate_from(pos, path, parsed, found) if n.is_a?(Element) } if :descendants == kind
+          match.each { |n| n.locate_from(pos + 1, path, parsed, found) if n.is_a?(Element) }
         end
       end
     end
+    protected :locate_from
 
     # - +path+ [Array] array of steps in a path
     def del_locate(path)
@@ -439,6 +427,46 @@ module Ox
     end
 
     private
+
+    # Parses a step into its kind, its name, the qualifier, the text after the
+    # qualifier, and that text as a number. Only the kind and the name are given
+    # for a step without a qualifier.
+    #
+    # - +path+ [Array] array of steps in a path
+    # - +pos+ [Integer] index of the step to parse
+    def parse_step(path, pos)
+      step = path[pos]
+      if step.start_with?('@')
+        raise InvalidPath.new(path[pos..-1]) unless path.size == pos + 1
+
+        return [:attribute, step[1..-1]]
+      end
+      return step_kind(step) if (i = step.index('[')).nil? # just name
+
+      name = step[0..i-1]
+      raise InvalidPath.new(path[pos..-1]) unless step.end_with?(']')
+
+      i += 1
+      qual = step[i]
+      if qual.between?('0', '9')
+        qual = '+'
+      else
+        i += 1
+      end
+      arg = step[i..-2]
+      numeric = ['+', '-', '<', '>'].include?(qual)
+      raise InvalidPath.new(path[pos..-1]) if numeric && !Integer(arg, 10, exception: false)
+
+      step_kind(name).push(qual, arg, arg.to_i)
+    end
+
+    def step_kind(name)
+      case name
+      when '?' then [:any, name]
+      when '*' then [:descendants, name]
+      else name.start_with?('^') ? [:class, name[1..-1]] : [:name, name]
+      end
+    end
 
     # Raises InvalidPath if any step has an invalid qualifier, whether or
     # not anything matches that step.
