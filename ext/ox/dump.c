@@ -693,7 +693,8 @@ static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
         dump_named_obj(NULL, 0, obj, depth, out);
     } else if (RTEST(name = rb_id2str(aid))) {
         // Ruby 2.3 started to return no name for some IDs. Ignore those.
-        dump_named_obj(RSTRING_PTR(name), RSTRING_LEN(name), obj, depth, out);
+        // strlen() stops at a NUL. A NUL in the output would cut the document.
+        dump_named_obj(RSTRING_PTR(name), strlen(RSTRING_PTR(name)), obj, depth, out);
         RB_GC_GUARD(name);
     }
 }

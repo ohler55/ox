@@ -188,4 +188,15 @@ class SymbolNulTest < ::Test::Unit::TestCase
     h = {a: 1, b: 'two', 'c' => :three}
     assert_equal(h, Ox.parse_obj(Ox.dump(h)))
   end
+
+  class Holder; end
+
+  # Only Marshal.load and C extensions can make such an instance variable.
+  def test_an_instance_variable_name_does_not_cut_the_document
+    name = "#{self.class}::Holder"
+    obj = Marshal.load("\x04\bo:#{(name.size + 5).chr}#{name}\x06:\x08a\0bi\x06".b)
+    xml = Ox.dump([obj, 'after'], indent: -1, circular: false)
+
+    assert_equal(%(<a><o c="#{name}"><i a="a">1</i></o><s>after</s></a>), xml)
+  end
 end

@@ -12,7 +12,9 @@ class DumpStructTest < Test::Unit::TestCase
   Wide = Struct.new(*Array.new(12) { |i| :"m#{i}" })
   class Span < Range; end
 
-  OPTS = { mode: :object, indent: -1, with_xml: false, with_instruct: false, with_dtd: false, circular: false }.freeze
+  OPTS = {
+    mode: :object, indent: -1, with_xml: false, with_instructions: false, with_dtd: false, circular: false
+  }.freeze
 
   def test_members_are_numbered
     members = Array.new(10) { |i| %(<i a="#{i}">#{i * 7}</i>) }.join

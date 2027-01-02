@@ -22,7 +22,7 @@ class DumpCompactionTest < Test::Unit::TestCase
     end
   end
 
-  OPTS = { mode: :object, indent: -1, with_xml: false, with_instruct: false, with_dtd: false }.freeze
+  OPTS = { mode: :object, indent: -1, with_xml: false, with_instructions: false, with_dtd: false }.freeze
 
   def test_instance_variable_names_survive_compaction
     omit('needs GC.verify_compaction_references') unless GC.respond_to?(:verify_compaction_references)
