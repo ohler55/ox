@@ -416,6 +416,16 @@ class Func < Test::Unit::TestCase
     assert_equal("<?xml quux?>\n", Ox.dump(doc))
   end
 
+  def test_instruct_missing_attribute
+    inst = Ox::Instruct.new('xml')
+    begin
+      inst.version
+      flunk('expected NoMethodError')
+    rescue NoMethodError => e
+      assert(e.message.start_with?('version not found'), e.message)
+    end
+  end
+
   def test_big_instruction
     Ox.default_options = $ox_object_options
     xml = %{<?xml version="1.0"?>
