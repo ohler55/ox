@@ -57,6 +57,7 @@ static void dump_obj_to_xml(VALUE obj, Options copts, Out out);
 
 static void dump_first_obj(VALUE obj, Out out);
 static void dump_obj(ID aid, VALUE obj, int depth, Out out);
+static void dump_named_obj(const char *name, size_t len, VALUE obj, int depth, Out out);
 static void dump_gen_doc(VALUE obj, int depth, Out out);
 static void dump_gen_element(VALUE obj, int depth, Out out);
 static void dump_gen_instruct(VALUE obj, int depth, Out out);
@@ -686,6 +687,18 @@ static void dump_first_obj(VALUE obj, Out out) {
 }
 
 static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
+    VALUE name;
+
+    if (0 == aid) {
+        dump_named_obj(NULL, 0, obj, depth, out);
+    } else if (RTEST(name = rb_id2str(aid))) {
+        // Ruby 2.3 started to return no name for some IDs. Ignore those.
+        dump_named_obj(RSTRING_PTR(name), RSTRING_LEN(name), obj, depth, out);
+        RB_GC_GUARD(name);
+    }
+}
+
+static void dump_named_obj(const char *name, size_t len, VALUE obj, int depth, Out out) {
     struct _element e;
     VALUE           prev_obj = out->obj;
     char            value_buf[64];
@@ -694,19 +707,9 @@ static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
     if (MAX_DEPTH < depth) {
         rb_raise(rb_eSysStackError, "maximum depth exceeded");
     }
-    out->obj = obj;
-    if (0 == aid) {
-        e.attr.str = 0;
-        e.attr.len = 0;
-    } else {
-        e.attr.str = rb_id2name(aid);
-        // Ruby 2.3 started to return NULL for some IDs so check for
-        // NULL. Ignore if NULL aid.
-        if (NULL == e.attr.str) {
-            return;
-        }
-        e.attr.len = strlen(e.attr.str);
-    }
+    out->obj   = obj;
+    e.attr.str = name;
+    e.attr.len = len;
     e.closed   = 0;
     e.indent   = indent_width(out, depth);
     e.id       = 0;
@@ -917,7 +920,10 @@ static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
             dump_obj(ox_excl_id, excl ? Qtrue : Qfalse, d2, out);
             out->w_end(out, &e);
         } else {
-            char num_buf[16];
+            char        num_buf[16];
+            char       *num_end = num_buf + sizeof(num_buf) - 1;
+            const char *num;
+
             int  d2 = depth + 1;
             long i;
             long cnt   = NUM2LONG(rb_struct_size(obj));
@@ -928,7 +934,9 @@ static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
 
             for (i = 0; i < cnt; i++) {
                 VALUE v = RSTRUCT_GET(obj, (int)(i));
-                dump_obj(rb_intern(ulong2str(i, num_buf + sizeof(num_buf) - 1)), v, d2, out);
+
+                num = ulong2str(i, num_end);
+                dump_named_obj(num, num_end - num, v, d2, out);
             }
             if (2 == cnt && Qtrue == rb_obj_is_kind_of(obj, rb_cRange)) {
                 VALUE beg;
@@ -936,7 +944,8 @@ static void dump_obj(ID aid, VALUE obj, int depth, Out out) {
                 int   excl;
 
                 rb_range_values(obj, &beg, &end, &excl);
-                dump_obj(rb_intern(ulong2str(i, num_buf + sizeof(num_buf) - 1)), excl ? Qtrue : Qfalse, d2, out);
+                num = ulong2str(i, num_end);
+                dump_named_obj(num, num_end - num, excl ? Qtrue : Qfalse, d2, out);
             }
             out->w_end(out, &e);
         }
