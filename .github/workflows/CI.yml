@@ -82,7 +82,7 @@ jobs:
           ruby test/load_ractor_test.rb
           ruby test/sax/ractor_test.rb
           # The same files rake test runs; see the Rakefile for the exclusions.
-          find test -name '*_test.rb' ! -path test/cache_test.rb ! -path test/cache8_test.rb \
+          find test -name '*_test.rb' ! -path test/cache_test.rb \
             ! -path test/sax/smart_test.rb ! -path test/sax/sax_test.rb \
             ! -path test/default_overlay_ractor_test.rb ! -path test/load_ractor_test.rb \
             ! -path test/sax/ractor_test.rb | sort |

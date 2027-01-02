@@ -18,13 +18,12 @@ RACTOR_TESTS = %w[test/default_overlay_ractor_test.rb test/load_ractor_test.rb t
 #
 # tests.rb and sax/sax_test.rb are excluded because test_all runs them
 # separately through run(), which adds the ASAN preload when OX_ASAN is set.
-# cache_test.rb / cache8_test.rb call Ox.cache_test / Ox.cache8_test, C
-# self-tests only compiled into a debug build, and smart_test.rb runs
-# opts.parse(ARGV) at load and exits on the test runner's -v flag.
+# cache_test.rb calls Ox.cache_test, a C self-test only compiled into a debug
+# build, and smart_test.rb runs opts.parse(ARGV) at load and exits on the test
+# runner's -v flag.
 Rake::TestTask.new(:test) do |t|
   t.test_files = FileList['test/**/*_test.rb']
                  .exclude('test/cache_test.rb',
-                          'test/cache8_test.rb',
                           'test/sax/smart_test.rb',
                           'test/sax/sax_test.rb',
                           *RACTOR_TESTS)
@@ -43,14 +42,14 @@ if RUBY_PLATFORM.include?('linux')
     )
 
     # Every *_test.rb in test/, plus tests.rb (which does not match that glob).
-    # Excluded: cache_test.rb / cache8_test.rb call Ox.cache_test / Ox.cache8_test,
-    # C self-tests only compiled into a debug build; smart_test.rb runs
+    # Excluded: cache_test.rb calls Ox.cache_test, a C self-test only compiled
+    # into a debug build; smart_test.rb runs
     # opts.parse(ARGV) at load and exits on the test runner's -v flag. The two
     # fork-based tests in tests.rb are skipped under Valgrind via OX_SKIP_FORK_TESTS
     # (a forked child stays under Valgrind and only adds noise).
     memcheck_test_files =
       FileList['test/**/*_test.rb']
-      .exclude('test/cache_test.rb', 'test/cache8_test.rb', 'test/sax/smart_test.rb') + ['test/tests.rb']
+      .exclude('test/cache_test.rb', 'test/sax/smart_test.rb') + ['test/tests.rb']
 
     namespace :test do
       desc 'Fail early with a clear message when Valgrind is not installed'

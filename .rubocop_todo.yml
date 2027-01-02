@@ -180,7 +180,6 @@ Lint/UnusedMethodArgument:
 # This cop supports safe autocorrection (--autocorrect).
 Lint/UselessAssignment:
   Exclude:
-    - 'test/cache8_test.rb'
     - 'test/cache_test.rb'
     - 'test/obj_sample.rb'
     - 'test/parse_cmp.rb'
@@ -515,7 +514,6 @@ Style/FrozenStringLiteralComment:
     - 'lib/ox/version.rb'
     - 'lib/ox/xmlrpc_adapter.rb'
     - 'ox.gemspec'
-    - 'test/cache8_test.rb'
     - 'test/cache_test.rb'
     - 'test/files.rb'
     - 'test/gen_sample.rb'
@@ -746,7 +744,6 @@ Style/SlicingWithRange:
 Style/SpecialGlobalVars:
   Exclude:
     - 'contrib/xbuilder_test.rb'
-    - 'test/cache8_test.rb'
     - 'test/cache_test.rb'
     - 'test/files.rb'
     - 'test/parse_cmp.rb'
