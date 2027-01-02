@@ -253,6 +253,8 @@ class Func < Test::Unit::TestCase
     else
       dump_and_load(Rational(1, 3), false)
       dump_and_load(Rational(0, 3), false)
+      dump_and_load(Rational(2**70, 3), false)
+      dump_and_load(Rational(1, 2**70), false)
     end
   end
 
