@@ -234,6 +234,15 @@ extern rb_encoding *ox_utf8_encoding;
 extern rb_encoding *ox_xml_encoding(const char *name);
 #endif
 
+inline static VALUE ox_enc_str_new(const char *str, size_t len, rb_encoding *enc) {
+    return (NULL == enc) ? rb_str_new(str, len) : rb_enc_str_new(str, len, enc);
+}
+
+/* Not rb_enc_str_new_cstr(), which raises if enc is UTF-16 or UTF-32. */
+inline static VALUE ox_enc_str_new_cstr(const char *str, rb_encoding *enc) {
+    return ox_enc_str_new(str, strlen(str), enc);
+}
+
 extern VALUE ox_empty_string;
 extern VALUE ox_encoding_sym;
 extern VALUE ox_attr_whitespace_sym;

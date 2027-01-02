@@ -613,10 +613,7 @@ static void add_text(PInfo pi, char *text, size_t len, int closed) {
     switch (h->type) {
     case NoCode:
     case StringCode:
-        h->obj = rb_str_new(text, len);
-        if (0 != pi->options->rb_enc) {
-            rb_enc_associate(h->obj, pi->options->rb_enc);
-        }
+        h->obj = ox_enc_str_new(text, len, pi->options->rb_enc);
         if (0 != pi->circ_array) {
             circ_array_set(pi->circ_array, h->obj, (unsigned long)pi->id);
         }
