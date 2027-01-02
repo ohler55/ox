@@ -32,11 +32,19 @@ class RemoveChildrenTest < Test::Unit::TestCase
     assert_equal([element('mid', child), child], top.nodes)
   end
 
+  def test_leaves_frozen_nodes_alone_without_a_child
+    top = element('top', 'text')
+    top.nodes.freeze
+
+    assert_same(top, top.remove_children)
+    assert_same(top, top.remove_children(nil))
+  end
+
   def test_time_is_linear
     small = Array.new(40) { time_to_remove_half(1000) }.sum
     large = Array.new(3) { time_to_remove_half(40_000) }.min
 
-    assert_operator(large, :<, 20 * small)
+    assert_operator(large, :<, 8 * small)
   end
 
   def time_to_remove_half(count)
