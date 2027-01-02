@@ -194,9 +194,9 @@ module Ox
     #
     # - +children+ [Array] array of OX
     def remove_children(*children)
-      return self if children.compact.empty?
-
-      recursive_children_removal(children.compact.map { |c| c.object_id })
+      found = {}.compare_by_identity
+      children.compact.each { |c| found[c] = true }
+      recursive_children_removal(found)
       self
     end
 
@@ -470,13 +470,13 @@ module Ox
 
     # Removes recursively children for nodes and sub_nodes
     #
-    # - +found+ [Array] An array of Ox::Element
+    # - +found+ [Hash] the nodes to remove as keys, compared by identity
     def recursive_children_removal(found)
       return if found.empty?
 
       nodes.tap do |ns|
-        # found.delete(n.object_id) stops looking for an already found object_id
-        ns.delete_if { |n| found.include?(n.object_id) ? found.delete(n.object_id) : false }
+        # found.delete(n) stops looking for an already found node
+        ns.delete_if { |n| found.delete(n) }
         nodes.each do |n|
           n.send(:recursive_children_removal, found) if n.is_a?(Ox::Element)
         end
