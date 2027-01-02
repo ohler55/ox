@@ -168,8 +168,11 @@ static VALUE dumped_struct_class(VALUE arg) {
 
     for (;;) {
         size_t len = strcspn(part, ":");
-        ID     id  = rb_check_id_cstr(part, len, rb_utf8_encoding());
+        ID     id  = 0;
 
+        if (!ox_name_check_can_crash(part, len, rb_utf8_encoding())) {
+            id = rb_check_id_cstr(part, len, rb_utf8_encoding());
+        }
         if (0 == id || !rb_const_defined_at(mod, id) || pending_autoload_p(mod, id)) {
             return Qnil;
         }
