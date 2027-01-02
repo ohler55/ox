@@ -11,7 +11,6 @@
 #include <time.h>
 
 #include "base64.h"
-#include "cache8.h"
 #include "ox.h"
 #include "time_conv.h"
 #include "xml_check.h"
@@ -45,7 +44,7 @@ typedef struct _out {
     char         *buf;
     char         *end;
     char         *cur;
-    Cache8        circ_cache;
+    st_table     *circ_cache;
     unsigned long circ_cnt;
     int           indent;
     int           depth; /* used by dumpHash */
@@ -272,22 +271,20 @@ inline static const char *ulong2str(ulong num, char *end) {
 }
 
 static int check_circular(Out out, VALUE obj, Element e) {
-    slot_t *slot;
-    slot_t  id;
-    int     result;
+    st_data_t id;
+    int       result;
 
-    if (0 == (id = ox_cache8_get(out->circ_cache, obj, &slot))) {
+    if (!st_lookup(out->circ_cache, (st_data_t)obj, &id)) {
         out->circ_cnt++;
-        id     = out->circ_cnt;
-        *slot  = id;
-        e->id  = id;
+        st_add_direct(out->circ_cache, (st_data_t)obj, (st_data_t)out->circ_cnt);
+        e->id  = out->circ_cnt;
         result = 0;
     } else {
         e->type     = RefCode;
         e->clas.len = 0;
         e->clas.str = 0;
         e->closed   = 1;
-        e->id       = id;
+        e->id       = (unsigned long)id;
         out->w_start(out, e);
         result = 1;
     }
@@ -1429,7 +1426,7 @@ static void dump_obj_to_xml(VALUE obj, Options copts, Out out) {
     out->obj        = obj;
     *out->cur       = '\0';
     if (Yes == copts->circular) {
-        ox_cache8_new(&out->circ_cache);
+        out->circ_cache = st_init_numtable();
     }
     out->indent = copts->indent;
 
@@ -1439,7 +1436,7 @@ static void dump_obj_to_xml(VALUE obj, Options copts, Out out) {
     rb_protect(dump_obj_to_xml_body, (VALUE)out, &state);
 
     if (Yes == copts->circular) {
-        ox_cache8_delete(out->circ_cache);
+        st_free_table(out->circ_cache);
     }
     if (0 != state) {
         xfree(out->buf);
