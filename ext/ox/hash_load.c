@@ -125,7 +125,7 @@ static void push_element(PInfo pi, const char *name, rb_encoding *enc, VALUE obj
     // rb_check_symbol_cstr() finds a Symbol without making a String. Like
     // rb_str_intern() it raises on bytes not valid in enc, except that
     // rb_str_intern() takes any bytes declared US-ASCII.
-    if (Qnil == key && (rb_usascii_encoding() != enc || ascii_only(name))) {
+    if (Qnil == key && (rb_usascii_encoding() != enc || ascii_only(name)) && !ox_name_check_can_crash(name, len, enc)) {
         key = rb_check_symbol_cstr(name, len, enc);
     }
     if (Qnil == key) {
