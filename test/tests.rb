@@ -1477,6 +1477,26 @@ class Func < Test::Unit::TestCase
     assert_equal(['31'], nodes )
   end
 
+  def test_locate_qual_junk_index
+    Ox.default_options = $ox_object_options
+    doc = Ox.parse(locate_xml)
+    ['Family/Pete/?[-junk]', 'Family/Pete/?[1junk]', 'Family/Pete/?[>junk]',
+     'Family/Pete/?[<junk]', 'Family/Pete/?[-]'].each do |path|
+      assert_raise(::Ox::InvalidPath) { doc.locate(path) }
+      assert_raise(::Ox::InvalidPath) { doc.remove_children_by_path(path) }
+    end
+    # valid qualifiers still work
+    assert_equal(['Pamela'], doc.locate('Family/Pete/?[-1]').map { |e| e.value })
+    assert_equal(['Nicole'], doc.locate('Family/Pete/?[1]').map { |e| e.value })
+    # an integer with a space or a sign is not junk
+    assert_equal(doc.locate('Family/Pete/?[>0]'), doc.locate('Family/Pete/?[> 0]'))
+    assert_equal(doc.locate('Family/Pete/?'), doc.locate('Family/Pete/?[>-1]'))
+    doc.remove_children_by_path('Family/Pete/?[> 0]')
+    assert_equal(['Kid1'], doc.locate('Family/Pete/?').map { |e| e.value })
+    doc.remove_children_by_path('Family/Pete/?[>-1]')
+    assert_equal([], doc.locate('Family/Pete/?'))
+  end
+
   def test_locate_attr_match
     Ox.default_options = $ox_object_options
     doc = Ox.parse(locate_xml)
