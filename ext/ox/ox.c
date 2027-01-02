@@ -564,9 +564,10 @@ static VALUE permitted_class_names(VALUE v) {
         VALUE name = rb_ary_entry(v, i);
 
         if (RB_TYPE_P(name, T_CLASS) || RB_TYPE_P(name, T_MODULE)) {
-            name = rb_mod_name(name);
+            name = rb_class_path(name);
         }
-        if (!RB_TYPE_P(name, T_STRING)) {
+        // rb_class_path() names an anonymous class "#<Class:0x...>".
+        if (!RB_TYPE_P(name, T_STRING) || '#' == *RSTRING_PTR(name)) {
             rb_raise(ox_parse_error_class,
                      ":permitted_classes must be an Array of named classes, modules, or Strings.\n");
         }
@@ -574,7 +575,7 @@ static VALUE permitted_class_names(VALUE v) {
         rb_hash_aset(names, rb_enc_str_new(RSTRING_PTR(name), RSTRING_LEN(name), rb_enc_get(name)), Qtrue);
         RB_GC_GUARD(name);
     }
-#if HAVE_RB_EXT_RACTOR_SAFE
+#if HAVE_RB_EXT_RACTOR_SAFE && !defined(TRUFFLERUBY)
     return rb_ractor_make_shareable(names);
 #else
     return rb_obj_freeze(names);
@@ -643,7 +644,9 @@ static VALUE set_def_opts(VALUE self, VALUE opts) {
 
     // A call that does not mention the permitted classes must not lift them.
     permitted = rb_hash_lookup2(opts, permitted_classes_sym, Qundef);
-    permitted = (Qundef == permitted) ? ox_default_options.permitted_classes : permitted_class_names(permitted);
+    if (Qundef != permitted) {
+        permitted = permitted_class_names(permitted);
+    }
 
     // The to_str of an overlay key can raise or call Ox.default_options= again,
     // so the new table is set up before any default changes and swapped in
@@ -657,6 +660,12 @@ static VALUE set_def_opts(VALUE self, VALUE opts) {
             DATA_PTR(holder) = hints;
             rb_hash_foreach(v, set_overlay, (VALUE)hints);
         }
+    }
+
+    // A later option can raise after :mode is set, so a list goes in first and
+    // nil last.
+    if (Qundef != permitted && Qnil != permitted) {
+        ox_default_options.permitted_classes = permitted;
     }
 
     v = rb_hash_aref(opts, ox_encoding_sym);
@@ -853,7 +862,9 @@ static VALUE set_def_opts(VALUE self, VALUE opts) {
 
     ox_default_options.element_key_mod = rb_hash_lookup2(opts, element_key_mod_sym, ox_default_options.element_key_mod);
     ox_default_options.attr_key_mod    = rb_hash_lookup2(opts, attr_key_mod_sym, ox_default_options.attr_key_mod);
-    ox_default_options.permitted_classes = permitted;
+    if (Qnil == permitted) {
+        ox_default_options.permitted_classes = Qnil;
+    }
     RB_GC_GUARD(holder);
 
     return Qnil;
@@ -1171,9 +1182,10 @@ static VALUE load(char *xml, size_t len, int argc, VALUE *argv, VALUE self, VALU
  *     - _:tolerant_ - return nil for missing classes and modules
  *     - _:auto_define_ - auto define missing classes and modules
  *   - *:permitted_classes* [Array|nil] the classes, modules, or names of them that the document may name in object
- * mode, default: nil for any. Any other name raises an Ox::ParseError and is never looked up or defined. The core types
- * that have an element of their own, such as String, Array, Hash, Range, and Time, are always permitted. For a
- * document that is not trusted another mode is safer still.
+ * mode. Any other name raises an Ox::ParseError and is never looked up or defined. The core types that have an element
+ * of their own, such as String, Array, Hash, Range, and Time, are always permitted. Ox.default_options applies when the
+ * key is not given, and it permits any class unless it was changed. An explicit nil permits any class even when the
+ * default has a list. For a document that is not trusted another mode is safer still.
  *   - *:trace* [Fixnum] trace level as a Fixnum, default: 0 (silent)
  *   - *:symbolize_keys* [true|false|nil] symbolize element attribute keys or leave as Strings
  *   - *:invalid_replace* [nil|false|String] what to do with a character XML can not hold on dump. false, the default,
@@ -1241,9 +1253,10 @@ static VALUE load_str(int argc, VALUE *argv, VALUE self) {
  *     - _:tolerant_ - return nil for missing classes and modules
  *     - _:auto_define_ - auto define missing classes and modules
  *   - *:permitted_classes* [Array|nil] the classes, modules, or names of them that the document may name in object
- * mode, default: nil for any. Any other name raises an Ox::ParseError and is never looked up or defined. The core types
- * that have an element of their own, such as String, Array, Hash, Range, and Time, are always permitted. For a
- * document that is not trusted another mode is safer still.
+ * mode. Any other name raises an Ox::ParseError and is never looked up or defined. The core types that have an element
+ * of their own, such as String, Array, Hash, Range, and Time, are always permitted. Ox.default_options applies when the
+ * key is not given, and it permits any class unless it was changed. An explicit nil permits any class even when the
+ * default has a list. For a document that is not trusted another mode is safer still.
  *   - *:trace* [Fixnum] trace level as a Fixnum, default: 0 (silent)
  *   - *:symbolize_keys* [true|false|nil] symbolize element attribute keys or leave as Strings
  *   - *:invalid_replace* [nil|false|String] what to do with a character XML can not hold on dump. false, the default,

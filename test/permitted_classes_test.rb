@@ -126,6 +126,9 @@ class PermittedClassesTest < ::Test::Unit::TestCase
       %w[o e u c].each do |tag|
         assert_not_permitted('OxAutoloaded') { load(%(<#{tag} c="OxAutoloaded"/>), []) }
       end
+      # This name is permitted, but the lookup in Struct drops its first part.
+      assert_not_permitted('OxAutoloaded') { load('<u c="Foo::OxAutoloaded"/>', ['Foo::OxAutoloaded']) }
+      assert_not_permitted('OxAutoloaded') { load('<u c="Struct::OxAutoloaded"/>', ['Struct::OxAutoloaded']) }
       assert_false(defined?($ox_autoloaded) ? true : false)
     ensure
       Object.send(:remove_const, :OxAutoloaded)
@@ -183,6 +186,32 @@ class PermittedClassesTest < ::Test::Unit::TestCase
     assert_equal([Order.name], Ox.default_options[:permitted_classes])
     Ox.default_options = { permitted_classes: nil }
     assert_nil(Ox.default_options[:permitted_classes])
+  end
+
+  # An option after :mode raises. The limit must be the stricter of the two.
+  def test_error_in_another_default_option_keeps_the_limit
+    xml = Ox.dump(order, mode: :object)
+    assert_raise(Ox::ParseError) do
+      Ox.default_options = { mode: :object, permitted_classes: [Order], skip: :bogus }
+    end
+    assert_equal([Order.name], Ox.default_options[:permitted_classes])
+    assert_not_permitted(Item.name) { Ox.load(xml) }
+    assert_raise(Ox::ParseError) do
+      Ox.default_options = { mode: :object, permitted_classes: nil, skip: :bogus }
+    end
+    assert_equal([Order.name], Ox.default_options[:permitted_classes])
+    assert_not_permitted(Item.name) { Ox.load(xml) }
+  end
+
+  # The to_str of an overlay key runs while the defaults are being set.
+  def test_list_set_by_an_overlay_key_is_kept
+    key = Object.new
+    def key.to_str
+      Ox.default_options = { permitted_classes: [Order] }
+      'table'
+    end
+    Ox.default_options = { mode: :object, overlay: { key => :active } }
+    assert_equal([Order.name], Ox.default_options[:permitted_classes])
   end
 
   def test_later_changes_to_the_array_are_ignored

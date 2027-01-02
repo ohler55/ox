@@ -232,6 +232,21 @@ static bool struct_name_probe_p(const char *name, ID id) {
 }
 #endif
 
+// The lookup in Struct finds Struct::name first and then a top-level name.
+static bool struct_lookup_permitted_p(const char *name, ID id, PInfo pi) {
+    VALUE full;
+    bool  permitted;
+
+    if (Qnil == pi->options->permitted_classes || 0 == id || !rb_const_defined_at(ox_struct_class, id)) {
+        return class_permitted_p(name, pi);
+    }
+    full      = rb_sprintf("Struct::%s", name);
+    permitted = class_permitted_p(StringValueCStr(full), pi);
+    RB_GC_GUARD(full);
+
+    return permitted;
+}
+
 inline static VALUE structname2obj(const char *name, PInfo pi) {
     const char *s = strchr(name, ':');
     VALUE       ost;
@@ -259,13 +274,17 @@ inline static VALUE structname2obj(const char *name, PInfo pi) {
     if (NULL != s) {
         id = existing_id(s);
     }
+    // The first part of the name is dropped here, so check the name that is left
+    // before it can load a file or call const_missing.
+    if (!struct_lookup_permitted_p(NULL == s ? name : s, id, pi)) {
+        return Qundef;
+    }
     ost = 0 == id ? const_missing(ox_struct_class, NULL == s ? name : s) : rb_const_get(ox_struct_class, id);
     // rb_struct_alloc_noinit() takes ost for a struct class unchecked, so other
     // values crash and Ruby 4.1 aborts on a class that is not a struct. Raise
     // TypeError for both, as <o> does for a value that is not a class.
     Check_Type(ost, T_CLASS);
-    // The lookup above is in Struct and drops the first part of the name, so it
-    // can find another class than the one that was named.
+    // An alias can still find a class with another name.
     if (!class_permitted_p(rb_class2name(ost), pi)) {
         return Qundef;
     }
