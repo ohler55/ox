@@ -50,8 +50,9 @@ class ParseRaiseLeakTest < ::Test::Unit::TestCase
     assert_raises_each_time(NameError, %(<o c="NoSuchOxParseRaiseLeakClass" #{ATTRS}/>), :object)
   end
 
-  # Longer than the text buffer on the stack, so the text goes to the heap.
+  # Longer than the text buffer on the stack, and with an entity because text
+  # that needs no change is not copied, so the text goes to the heap.
   def test_object_mode_long_text
-    assert_raises_each_time(ArgumentError, "<j>#{'x' * 10_000}</j>", :object)
+    assert_raises_each_time(ArgumentError, "<j>#{'x' * 10_000}&amp;</j>", :object)
   end
 end

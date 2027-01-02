@@ -942,48 +942,86 @@ static char *read_element(PInfo pi, int depth) {
 #define TEXT_ONES 0x0101010101010101ULL
 #define TEXT_HIGH 0x8080808080808080ULL
 
-/* Sets the high bit of every byte of a word that read_text can not copy
- * through as is, that is a byte less than or equal to 0x20, a '&', or a '<'.
- * Bytes with the high bit set are never flagged because ~v clears them, which
- * matches the byte loop where a signed char with the high bit set is negative
- * and so falls to the plain copy.
+/* Sets the high bit of every byte of the word at s that read_text can not take
+ * as is, that is a byte less than 0x20, a '&', or a '<'. With fold a space
+ * after another space is one as well, so the byte before s is read too. Bytes
+ * with the high bit set are never flagged because ~v clears them.
  *
  * A borrow out of one byte can also flag the byte above it, but a borrow is
- * only produced by a byte that matched, so the lowest flagged byte is always a
- * real match and there are never false negatives.
+ * only produced by a byte that matched, so there are never false negatives, and
+ * the switch in read_text takes any byte.
  */
-inline static uint64_t text_bytes_of_interest(uint64_t v) {
-    uint64_t a = v ^ (TEXT_ONES * (uint64_t)'&');
-    uint64_t l = v ^ (TEXT_ONES * (uint64_t)'<');
+inline static uint64_t text_bytes_of_interest(const char *s, bool fold) {
+    uint64_t v;
+    uint64_t a;
+    uint64_t l;
+    uint64_t mask;
 
-    return (((v - TEXT_ONES * 0x21) & ~v) | ((a - TEXT_ONES) & ~a) | ((l - TEXT_ONES) & ~l)) & TEXT_HIGH;
+    memcpy(&v, s, 8);
+    a    = v ^ (TEXT_ONES * (uint64_t)'&');
+    l    = v ^ (TEXT_ONES * (uint64_t)'<');
+    mask = ((v - TEXT_ONES * 0x20) | (a - TEXT_ONES) | (l - TEXT_ONES)) & ~v;
+    if (fold) {
+        uint64_t prev;
+        uint64_t d;
+
+        memcpy(&prev, s - 1, 8);
+        /* A byte is 0 only if it and the byte before it are spaces. */
+        d = (v ^ (TEXT_ONES * (uint64_t)' ')) | (prev ^ (TEXT_ONES * (uint64_t)' '));
+        mask |= (d - TEXT_ONES) & ~d;
+    }
+    return mask & TEXT_HIGH;
 }
 
 /* Offset of the lowest flagged byte, which is the first byte of the word that
  * has to go through the switch below. Only ever called with a non-zero mask.
  */
-inline static int text_first_of_interest(const char *s, uint64_t mask) {
+inline static int text_first_of_interest(uint64_t mask) {
 #if defined(__GNUC__) || defined(__clang__)
 #if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
-    (void)s;
     return (int)(__builtin_clzll(mask) >> 3);
 #else
-    (void)s;
     return (int)(__builtin_ctzll(mask) >> 3);
 #endif
 #else
-    int i;
+    unsigned char bytes[8];
+    int           i;
 
-    (void)mask;
-    for (i = 0; i < 8; i++) {
-        unsigned char u = (unsigned char)s[i];
-
-        if (u <= 0x20 || '&' == u || '<' == u) {
-            break;
-        }
+    memcpy(bytes, &mask, 8);
+    for (i = 0; 0 == bytes[i]; i++) {
     }
     return i;
 #endif
+}
+
+/* Returns the end of the text at s that can be used as is, which is the '<'
+ * after the text when nothing in it has to be changed or checked.
+ */
+static char *plain_text_end(char *s, const char *end, bool fold) {
+    for (; s + 8 <= end; s += 8) {
+        uint64_t mask = text_bytes_of_interest(s, fold);
+
+        if (0 != mask) {
+            return s + text_first_of_interest(mask);
+        }
+    }
+    for (; s < end; s++) {
+        unsigned char u = (unsigned char)*s;
+
+        if (u < 0x20 || '&' == u || '<' == u || (fold && ' ' == u && ' ' == *(s - 1))) {
+            break;
+        }
+    }
+    return s;
+}
+
+/* text_bytes_of_interest() finds a space after a space in the document, not
+ * after one that was written for another byte or an entity.
+ */
+inline static char *skip_spaces(char *s) {
+    for (; ' ' == *s; s++) {
+    }
+    return s;
 }
 
 static void read_text(PInfo pi) {
@@ -992,37 +1030,55 @@ static void read_text(PInfo pi) {
     char  *alloc_buf = 0;
     char  *end       = b + sizeof(buf) - 2;
     char  *text;
+    char  *plain_end;
     size_t len;
     char   c;
     int    done = 0;
+    bool   fold = (SpcSkip == pi->options->skip);
     /* fix_newlines only rewrites '\r'. SpcSkip folds every '\r' to a space, so
      * the only way one reaches buf under it is an entity like &#13;. Any other
      * skip mode can keep a '\r', so assume one might be present there and run
      * fix_newlines as before. SpcSkip text with no such entity, the common
      * case, then skips the fix_newlines scan and second pass entirely.
      */
-    int maybe_cr = (SpcSkip != pi->options->skip);
+    int maybe_cr = !fold;
+
+    plain_end = plain_text_end(pi->s, pi->end, fold);
+    len       = (size_t)(plain_end - pi->s);
+    if ('<' == *plain_end) {
+        /* The document is a private copy, so the text is used where it is. */
+        text       = pi->s;
+        pi->s      = plain_end;
+        *plain_end = '\0';
+        pi->pcb->add_text(pi, text, len, ('/' == *(plain_end + 1)));
+        *plain_end = '<';
+        return;
+    }
+    if ((size_t)(end - b) < len) {
+        alloc_buf = ALLOC_N(char, len + sizeof(buf));
+        b         = alloc_buf;
+        end       = b + len + sizeof(buf) - 2;
+    }
+    memcpy(b, pi->s, len);
+    b += len;
+    pi->s = plain_end;
 
     while (!done) {
-        /* A byte above 0x20 that is neither '&' nor '<' is copied through
-         * unchanged for every skip mode and every effort, so runs of them can
-         * be moved a word at a time instead of one switch dispatch per byte.
-         * pi->end addresses the terminating '\0' so the loads never leave the
-         * document, which keeps the loop clean under ASan.
+        /* Runs of bytes that are copied through unchanged are moved a word at
+         * a time instead of one switch dispatch per byte. pi->end addresses the
+         * terminating '\0' so the loads never leave the document, which keeps
+         * the loop clean under ASan.
          */
         while (pi->s + 8 <= pi->end && b + 8 <= end) {
-            uint64_t v;
-            uint64_t mask;
+            uint64_t mask = text_bytes_of_interest(pi->s, fold);
 
-            memcpy(&v, pi->s, 8);
-            mask = text_bytes_of_interest(v);
             /* b + 8 <= end so the whole word can be stored even when only part
              * of it is kept. The bytes past the kept prefix are overwritten by
              * the next copy or cut off by the terminating '\0'.
              */
             memcpy(b, pi->s, 8);
             if (0 != mask) {
-                int n = text_first_of_interest(pi->s, mask);
+                int n = text_first_of_interest(mask);
 
                 b += n;
                 pi->s += n;
@@ -1076,6 +1132,9 @@ static void read_text(PInfo pi) {
                 }
                 /* An entity such as &#13; can decode to '\r'; be conservative. */
                 maybe_cr = 1;
+                if (fold && buf != b && ' ' == *(b - 1)) {
+                    pi->s = skip_spaces(pi->s);
+                }
             } else {
                 if (0 <= c && c <= 0x20) {
                     if (StrictEffort == pi->options->effort && 'x' == xml_valid_lower_chars[(unsigned char)c]) {
@@ -1095,6 +1154,7 @@ static void read_text(PInfo pi) {
                             if (buf == b || ' ' != *(b - 1)) {
                                 *b++ = ' ';
                             }
+                            pi->s = skip_spaces(pi->s);
                         } else {
                             *b++ = c;
                         }
