@@ -271,9 +271,9 @@ extern void ox_init_builder(VALUE ox);
 
 // Before Ruby 3.2.4 and in 3.3.0, rb_check_id_cstr() and rb_check_symbol_cstr()
 // can crash if the GC runs while they raise for a name not valid in enc (Ruby
-// Bug #20245).
+// Bug #20245). TruffleRuby 40.1 ends the process there even without a GC.
 inline static bool ox_name_check_can_crash(const char *name, long len, rb_encoding *enc) {
-#if !defined(TRUFFLERUBY) && (OX_RUBY_VERSION < 30204 || 30300 == OX_RUBY_VERSION)
+#if defined(TRUFFLERUBY) || OX_RUBY_VERSION < 30204 || 30300 == OX_RUBY_VERSION
     const char *end = name + len;
     int         cr  = ENC_CODERANGE_UNKNOWN;
 

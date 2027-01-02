@@ -3,7 +3,7 @@
 
 # Before Ruby 3.2.4 and in 3.3.0, looking up a name that is not valid in its
 # encoding could crash when the GC ran. It depends on what the C stack holds, so
-# each test tries many depths.
+# each test tries many depths. TruffleRuby 40.1 ended the process without a GC.
 
 $LOAD_PATH << File.join(File.dirname(__FILE__), '../lib')
 $LOAD_PATH << File.join(File.dirname(__FILE__), '../ext')
@@ -22,6 +22,8 @@ class LoadBrokenNameTest < Test::Unit::TestCase
       Object
     end
   end
+
+  NonASCII = const_set("\u00C9", Struct.new(:value))
 
   def setup
     @opts = Ox.default_options
@@ -49,6 +51,13 @@ class LoadBrokenNameTest < Test::Unit::TestCase
     assert_raises_at_any_depth(NameError, mode: :object) do |name|
       %(<a><o c="#{TurnGCOn}::X#{n += 1}"/><u c="#{name}::NoSuchStruct"/></a>)
     end
+  end
+
+  def test_struct_with_a_valid_non_ascii_name
+    omit('TruffleRuby keeps the old Struct lookup') unless RUBY_ENGINE == 'ruby'
+    value = NonASCII.new(1)
+
+    assert_equal(value, Ox.load(Ox.dump(value, mode: :object), mode: :object))
   end
 
   def assert_raises_at_any_depth(error, **opts)
