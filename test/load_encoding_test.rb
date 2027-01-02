@@ -1,8 +1,9 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Every String Ox.load makes from the document has the encoding the document
-# declares. EUC-JP is used because nothing falls back to it.
+# Ox.load gives element names, attribute values and text the encoding the
+# document declares. The values in the XML declaration and the attribute names
+# in generic mode do not get it. EUC-JP is used because nothing falls back to it.
 
 $LOAD_PATH << File.join(File.dirname(__FILE__), '../lib')
 $LOAD_PATH << File.join(File.dirname(__FILE__), '../ext')
