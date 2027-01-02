@@ -255,6 +255,8 @@ class Func < Test::Unit::TestCase
       dump_and_load(Rational(0, 3), false)
       dump_and_load(Rational(2**70, 3), false)
       dump_and_load(Rational(1, 2**70), false)
+      assert_raise(Ox::ParseError) { Ox.load('<l><i>1</i><f>1.5</f></l>') }
+      assert_raise(Ox::ParseError) { Ox.load('<l><i>1</i><i>2</i><i>3</i></l>') }
     end
   end
 
