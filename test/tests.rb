@@ -1251,6 +1251,22 @@ class Func < Test::Unit::TestCase
     assert_equal(['Pamela'], nodes)
   end
 
+  def test_each_attr_nil_matches_nothing
+    parent = Ox::Element.new('Parent')
+    with_age = Ox::Element.new('Kid')
+    with_age['age'] = '32'
+    parent << with_age
+    parent << Ox::Element.new('Kid')
+    nodes = []
+    parent.each(age: nil) { |n| nodes << n }
+    assert_equal([], nodes)
+    assert_equal([with_age], parent.each(age: '32').to_a)
+    assert_equal(false, Ox::Element.new('Kid').attr_match(age: nil))
+    doc = Ox.parse('<Parent><Kid age="32"/><Kid/></Parent>')
+    assert_equal([], doc.each(age: nil).to_a)
+    assert_equal(1, doc.each(age: '32').to_a.length)
+  end
+
   def locate_xml
     %{<?xml?>
 <Family real="false">

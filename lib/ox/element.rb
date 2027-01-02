@@ -111,7 +111,11 @@ module Ox
     # Return true if all the key-value pairs in the cond Hash match the
     # @attributes key-values.
     def attr_match(cond)
-      cond.each_pair { |k, v| return false unless v == @attributes[k.to_sym] || v == @attributes[k.to_s] }
+      attrs = @attributes || {}
+      cond.each_pair do |k, v|
+        return false unless (attrs.key?(k.to_sym) && v == attrs[k.to_sym]) ||
+                            (attrs.key?(k.to_s) && v == attrs[k.to_s])
+      end
       true
     end
 
