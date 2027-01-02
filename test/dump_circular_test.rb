@@ -8,7 +8,7 @@ require 'test/unit'
 require 'ox'
 
 class DumpCircularTest < Test::Unit::TestCase
-  OPTS = { mode: :object, indent: -1, with_xml: false, with_instruct: false, with_dtd: false, circular: true }.freeze
+  OPTS = { mode: :object, indent: -1, with_xml: false, with_instructions: false, with_dtd: false, circular: true }.freeze
 
   def test_ids_follow_the_order_of_the_objects
     str = +'s'
